@@ -1,0 +1,181 @@
+#!/bin/bash
+# Self-test for Tools/check-private-api. Builds its fixtures (source files,
+# tiny Mach-O binaries, a fake app bundle) in a temporary directory and
+# checks the exit status and message of each case. Run by `make test`.
+set -euo pipefail
+
+checker="$(cd "$(dirname "$0")/.." && pwd)/check-private-api"
+work=$(mktemp -d "${TMPDIR:-/tmp}/check-private-api-test.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+failures=0
+cases=0
+
+# expect STATUS NEEDLE ARGS...: runs the checker, compares the exit status
+# and requires NEEDLE in its combined output (empty NEEDLE: no check).
+expect() {
+    local want=$1 needle=$2 status=0 output
+    shift 2
+    cases=$((cases + 1))
+    output=$("$checker" "$@" 2>&1) || status=$?
+    if [[ $status -ne $want || $output != *"$needle"* ]]; then
+        failures=$((failures + 1))
+        echo "FAIL: check-private-api $* -> exit $status, wanted $want and \"$needle\"" >&2
+        echo "$output" | sed 's/^/    /' >&2
+    fi
+}
+
+# Sources ---------------------------------------------------------------
+
+mkdir -p "$work/clean"
+cat > "$work/clean/Clean.swift" <<'EOF'
+import AppKit
+// Lookalikes that must not trip the scan.
+let size = CGSize(width: 1, height: 1)
+let session = CGSessionCopyCurrentDictionary()
+let action = #selector(NSApplication.terminate(_:))
+let maybe: Selector? = nil
+let text = NSStringFromSelector(action)
+let value = defaults.value(forKey: "enabled")
+func mydlopen() {}
+// The overlay never calls dlopen; see the ADR.
+EOF
+expect 0 "sources clean" --sources "$work/clean"
+
+forbidden=(
+    'let handle = dlopen("/usr/lib/libfoo.dylib", RTLD_NOW)'
+    'let symbol = dlsym (handle, "foo")'
+    'let fn = CFBundleGetFunctionPointerForName(bundle, "Foo" as CFString)'
+    'CFBundleGetFunctionPointersForNames(bundle, names, &pointers)'
+    'let data = CFBundleGetDataPointerForName(bundle, "kFoo" as CFString)'
+    'CFBundleGetDataPointersForNames(bundle, names, &pointers)'
+    'let cls = NSClassFromString("NSWindow")'
+    'let sel = NSSelectorFromString("foo")'
+    'let proto = NSProtocolFromString("FooDelegate")'
+    'let cls = objc_lookUpClass("Foo")'
+    'let proto = objc_getProtocol("FooDelegate")'
+    'let cls: AnyClass? = Bundle.main.classNamed("_Foo")'
+    'let sel = sel_registerName("_foo")'
+    'let sel = sel_getUid("_foo")'
+    'method_exchangeImplementations(a, b)'
+    'window.perform(Selector("_setPreventsActivation:"), with: true)'
+    'window.perform(Selector(("_setPreventsActivation:")), with: true)'
+    'let sel = ObjectiveC.Selector(name)'
+    'let sel = Selector.init(("_x"))'
+    'let sel = Selector.init(stringLiteral: name)'
+    '@_silgen_name("CGSMainConnectionID") func connection() -> Int32'
+    'let path = "/System/Library/PrivateFrameworks/SkyLight.framework"'
+    'let level = SLSGetWindowLevel(connection, window)'
+    'let id = CGSMainConnectionID()'
+    'window.setValue(true, forKey: "_hidden")'
+    'let view = window.value(forKeyPath: "_borderView")'
+)
+for index in "${!forbidden[@]}"; do
+    dir="$work/forbidden-$index"
+    mkdir -p "$dir"
+    printf 'import AppKit\n%s\n' "${forbidden[$index]}" > "$dir/Bad.swift"
+    expect 1 "$dir/Bad.swift:2:" --sources "$dir"
+done
+
+mkdir -p "$work/objc"
+printf '#import <dlfcn.h>\nvoid *h = dlopen("x", 0);\n' > "$work/objc/Bad.m"
+expect 1 "Bad.m:2: dynamic symbol lookup" --sources "$work/objc"
+
+mkdir -p "$work/allowed"
+printf 'let cls = NSClassFromString("NSWindow")  // check-private-api: allow public class\n' \
+    > "$work/allowed/Allowed.swift"
+expect 0 "sources clean" --sources "$work/allowed"
+
+expect 66 "no such directory" --sources "$work/missing"
+expect 64 "usage" --sources
+expect 64 "usage" --bogus "$work"
+
+# Binaries --------------------------------------------------------------
+
+compile() {  # compile NAME SOURCE [clang flags...]
+    local name=$1 source=$2
+    shift 2
+    printf '%s\n' "$source" > "$work/$name.c"
+    xcrun clang -w "$@" -o "$work/$name" "$work/$name.c"
+}
+
+compile uses-dlopen '#include <dlfcn.h>
+int main(void) { return dlopen("x", 0) != 0; }'
+compile plain '#include <stdio.h>
+int main(void) { puts("hi"); return 0; }'
+compile plain-dylib 'int answer(void) { return 42; }' -dynamiclib
+
+compile uses-lookups '#include <objc/runtime.h>
+#include <CoreFoundation/CoreFoundation.h>
+int main(void) {
+    CFBundleRef b = CFBundleGetMainBundle();
+    CFArrayRef names = CFArrayCreate(NULL, NULL, 0, NULL);
+    void *pointers[1];
+    CFBundleGetFunctionPointersForNames(b, names, pointers);
+    CFBundleGetDataPointersForNames(b, names, pointers);
+    return sel_registerName("x") == sel_getUid("y")
+        && objc_getProtocol("P") != NULL
+        && CFBundleGetFunctionPointerForName(b, CFSTR("f")) == CFBundleGetDataPointerForName(b, CFSTR("d"));
+}' -lobjc -framework CoreFoundation
+
+expect 1 "imports _dlopen" --binary "$work/uses-dlopen"
+expect 0 "binary clean" --binary "$work/plain"
+expect 66 "no such file" --binary "$work/missing"
+for symbol in _sel_registerName _sel_getUid _objc_getProtocol \
+    _CFBundleGetFunctionPointerForName _CFBundleGetFunctionPointersForNames \
+    _CFBundleGetDataPointerForName _CFBundleGetDataPointersForNames; do
+    expect 1 "imports $symbol" --binary "$work/uses-lookups"
+done
+
+# Swift: Selector(("...")) compiles without a warning and calls a Selector
+# initializer at run time; #selector only references the type metadata.
+compile_swift() {  # compile_swift NAME SOURCE
+    printf '%s\n' "$2" > "$work/$1.swift"
+    xcrun swiftc -O -o "$work/$1" "$work/$1.swift"
+}
+
+compile_swift swift-selector 'import Foundation
+let name = CommandLine.arguments.last ?? ""
+print(Selector(("_setPreventsActivation:")), Selector(name))'
+compile_swift swift-selector-init 'import Foundation
+let name = CommandLine.arguments.last ?? ""
+print(Selector.init(("_x")), Selector.init(stringLiteral: name))'
+compile_swift swift-class-named 'import Foundation
+let name = CommandLine.arguments.last ?? ""
+print(Bundle.main.classNamed(name) as Any)'
+compile_swift swift-hash-selector 'import Foundation
+print(#selector(NSObject.description))'
+
+expect 1 "_\$s10ObjectiveC8SelectorVyACSScfC (a Selector initializer" --binary "$work/swift-selector"
+expect 1 "_\$s10ObjectiveC8SelectorVyACSScfC (a Selector initializer" --binary "$work/swift-selector-init"
+expect 1 "_\$s10ObjectiveC8SelectorV13stringLiteralACSS_tcfC (a Selector initializer" \
+    --binary "$work/swift-selector-init"
+expect 1 "uses the selector classNamed:" --binary "$work/swift-class-named"
+expect 0 "binary clean" --binary "$work/swift-hash-selector"
+
+# A Debug-style bundle: the stub executable may use dlopen, its
+# .debug.dylib (the app's code) is scanned.
+make_bundle() {  # make_bundle NAME EXECUTABLE [DEBUG_DYLIB]
+    local app="$work/$1.app"
+    mkdir -p "$app/Contents/MacOS"
+    /usr/libexec/PlistBuddy -c 'Add :CFBundleExecutable string Demo' "$app/Contents/Info.plist" >/dev/null
+    cp "$work/$2" "$app/Contents/MacOS/Demo"
+    if [[ -n ${3:-} ]]; then
+        cp "$work/$3" "$app/Contents/MacOS/Demo.debug.dylib"
+    fi
+}
+
+make_bundle debug-stub uses-dlopen plain-dylib
+expect 0 "skipping Xcode debug stub" --binary "$work/debug-stub.app"
+
+make_bundle release uses-dlopen
+expect 1 "imports _dlopen" --binary "$work/release.app"
+
+make_bundle stub-with-bad-dylib plain uses-dlopen
+expect 1 "Demo.debug.dylib: imports _dlopen" --binary "$work/stub-with-bad-dylib.app"
+
+if ((failures > 0)); then
+    echo "check-private-api-test: $failures of $cases cases failed" >&2
+    exit 1
+fi
+echo "check-private-api-test: $cases cases passed"

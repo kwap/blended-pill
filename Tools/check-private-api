@@ -1,0 +1,145 @@
+#!/bin/bash
+# Fails when shipping code reaches for private API, which App Review rejects
+# and which KICKOFF requirement 4 forbids. Two modes:
+#
+#   check-private-api --sources DIR...   scan .swift/.m/.mm/.c/.h source files
+#   check-private-api --binary PATH...   scan built .app bundles or Mach-O files
+#
+# `make lint` runs the source scan; `make build` runs the binary scan on the
+# app it just built. A source line carrying the marker
+# "check-private-api: allow" is skipped; use it only with a reason a
+# reviewer can check. This is a heuristic guard against honest mistakes on
+# the obvious routes (dynamic lookup, private frameworks, private
+# CoreGraphics/SkyLight calls). It is not an adversarial one: determined
+# obfuscation gets past it, and review must catch that. Do not keep
+# extending it to chase bypasses. See docs/adr/0004-quality-gates.md.
+set -euo pipefail
+
+readonly allow_marker='check-private-api: allow'
+readonly word_start='(^|[^A-Za-z0-9_])'
+
+# Source rules: "ERE pattern|explanation". The patterns must stay
+# compatible with macOS (BSD) grep -E.
+source_rules=(
+    "${word_start}(dlopen|dlsym|CFBundleGetFunctionPointerForName|CFBundleGetFunctionPointersForNames|CFBundleGetDataPointerForName|CFBundleGetDataPointersForNames)[[:space:]]*\\(|dynamic symbol lookup"
+    "${word_start}(NSClassFromString|NSSelectorFromString|NSProtocolFromString|objc_lookUpClass|objc_getClass|objc_getRequiredClass|objc_getProtocol|sel_registerName|sel_getUid|classNamed)[[:space:]]*\\(|class, protocol or selector looked up by name"
+    "${word_start}(method_exchangeImplementations|method_setImplementation|class_replaceMethod)[[:space:]]*\\(|method swizzling"
+    # Any Selector(...) or Selector.init(...) call, including the
+    # Selector(("...")) form that silences the compiler's warning.
+    # #selector is lowercase and allowed.
+    "${word_start}Selector[[:space:]]*(\\.init)?[[:space:]]*\\(|selector built at run time (use #selector)"
+    "@_silgen_name|binding to a symbol by name"
+    "PrivateFrameworks|private framework path"
+    "${word_start}(CGS|SLS)[A-Z][A-Za-z0-9]*[[:space:]]*\\(|private CoreGraphics/SkyLight call"
+    "forKey(Path)?:[[:space:]]*\"_|key-value access to a private property"
+)
+
+# Binary rules: undefined symbols that only dynamic lookup, swizzling or
+# private window-server calls need. The Swift pattern matches every
+# ObjectiveC.Selector initializer (init(_: String), init(stringLiteral:),
+# ...), which Selector("...") calls at both -Onone and -O. #selector only
+# references the type metadata ($s10ObjectiveC8SelectorVN), not an init.
+readonly swift_selector_init='^_\$s10ObjectiveC8SelectorV[A-Za-z0-9_]*cfC$'
+readonly symbol_pattern='^_(dlopen|dlsym|CFBundleGetFunctionPointerForName|CFBundleGetFunctionPointersForNames|CFBundleGetDataPointerForName|CFBundleGetDataPointersForNames|NSClassFromString|NSSelectorFromString|NSProtocolFromString|objc_lookUpClass|objc_getClass|objc_getRequiredClass|objc_getProtocol|sel_registerName|sel_getUid|method_exchangeImplementations|method_setImplementation|class_replaceMethod|(CGS|SLS)[A-Z][A-Za-z0-9]*|\$s10ObjectiveC8SelectorV[A-Za-z0-9_]*cfC)$'
+# Objective-C methods leave no undefined symbol, only their selector name.
+readonly selector_names='^classNamed:$'
+
+usage() {
+    echo "usage: $0 --sources DIR... | --binary PATH..." >&2
+    exit 64
+}
+
+findings=0
+
+report() {
+    echo "check-private-api: $1" >&2
+    findings=$((findings + 1))
+}
+
+scan_sources() {
+    local dir file rule pattern reason match
+    for dir in "$@"; do
+        [[ -d $dir ]] || { echo "check-private-api: no such directory: $dir" >&2; exit 66; }
+    done
+    while IFS= read -r -d '' file; do
+        for rule in "${source_rules[@]}"; do
+            pattern=${rule%|*}
+            reason=${rule##*|}
+            while IFS= read -r match; do
+                [[ $match == *"$allow_marker"* ]] && continue
+                report "$file:${match%%:*}: $reason: ${match#*:}"
+            done < <(grep -nE -- "$pattern" "$file" || true)
+        done
+    done < <(find "$@" -type f \( -name '*.swift' -o -name '*.m' -o -name '*.mm' -o -name '*.c' -o -name '*.h' \) -print0)
+}
+
+# Prints the Mach-O files to scan for a bundle or a single file. Skips the
+# stub executor Xcode generates for Debug builds (ENABLE_DEBUG_DYLIB): it
+# only loads "<executable>.debug.dylib", which holds the app's code and is
+# scanned, and it uses dlopen itself. Release builds have no stub.
+macho_files() {
+    local path=$1 file executable stub=""
+    if [[ -d $path ]]; then
+        executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$path/Contents/Info.plist" 2>/dev/null || true)
+        if [[ -n $executable && -f "$path/Contents/MacOS/$executable.debug.dylib" ]]; then
+            stub="$path/Contents/MacOS/$executable"
+            echo "check-private-api: skipping Xcode debug stub $stub" >&2
+        fi
+        while IFS= read -r -d '' file; do
+            [[ $file == "$stub" ]] && continue
+            if [[ $(file -b "$file") == Mach-O* ]]; then
+                printf '%s\n' "$file"
+            fi
+        done < <(find "$path" -type f -print0)
+    else
+        printf '%s\n' "$path"
+    fi
+}
+
+scan_binaries() {
+    local path file symbol library text name scanned=0
+    for path in "$@"; do
+        [[ -e $path ]] || { echo "check-private-api: no such file: $path" >&2; exit 66; }
+    done
+    for path in "$@"; do
+        while IFS= read -r file; do
+            scanned=$((scanned + 1))
+            while IFS= read -r library; do
+                report "$file: links private framework $library"
+            done < <(otool -L "$file" | awk '/\/PrivateFrameworks\// { print $1 }')
+            while IFS= read -r symbol; do
+                if [[ $symbol =~ $swift_selector_init ]]; then
+                    report "$file: imports $symbol (a Selector initializer, a selector built at run time)"
+                else
+                    report "$file: imports $symbol"
+                fi
+            done < <(nm -u "$file" 2>/dev/null | grep -E -- "$symbol_pattern" | sort -u || true)
+            text=$(strings -a "$file")
+            if grep '/PrivateFrameworks/' <<<"$text" >/dev/null; then
+                report "$file: contains a private framework path"
+            fi
+            while IFS= read -r name; do
+                report "$file: uses the selector $name (class looked up by name)"
+            done < <(grep -E -- "$selector_names" <<<"$text" | sort -u || true)
+        done < <(macho_files "$path")
+    done
+    if ((scanned == 0)); then
+        echo "check-private-api: no Mach-O files found in: $*" >&2
+        exit 66
+    fi
+}
+
+(($# >= 2)) || usage
+mode=$1
+shift
+case $mode in
+    --sources) scan_sources "$@" ;;
+    --binary) scan_binaries "$@" ;;
+    *) usage ;;
+esac
+
+if ((findings > 0)); then
+    echo "check-private-api: $findings finding(s); public API only (KICKOFF requirement 4)" >&2
+    exit 1
+fi
+echo "check-private-api: ${mode#--} clean"

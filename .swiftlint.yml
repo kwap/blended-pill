@@ -1,0 +1,54 @@
+# SwiftLint runs with --strict: every warning fails `make lint`.
+# Formatting (indentation, wrapping, import order) belongs to swift format
+# (.swift-format); rules that would fight it are disabled here.
+# See docs/adr/0004-quality-gates.md.
+
+included:
+  - App
+  - Packages/IsletKit/Package.swift
+  - Packages/IsletKit/Sources
+  - Packages/IsletKit/Tests
+
+excluded:
+  - build
+  - Packages/IsletKit/.build
+
+disabled_rules:
+  - opening_brace  # swift format owns brace placement
+  - trailing_comma  # swift format adds trailing commas to multi-line collections
+
+opt_in_rules:
+  - missing_docs  # every public declaration has a DocC comment
+  - accessibility_label_for_image
+  - closure_end_indentation
+  - contains_over_first_not_nil
+  - discouraged_optional_boolean
+  - empty_count
+  - empty_string
+  - explicit_init
+  - fatal_error_message
+  - first_where
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - last_where
+  - legacy_multiple
+  - modifier_order
+  - private_swiftui_state
+  - redundant_nil_coalescing
+  - toggle_bool
+  - unneeded_parentheses_in_closure_argument
+  - yoda_condition
+
+line_length:
+  warning: 120
+  ignores_comments: false
+  ignores_urls: true
+
+custom_rules:
+  no_print:
+    name: No print
+    regex: '(^|[^.\w])print\('
+    match_kinds: identifier
+    message: Use os.Logger instead of print in shipping code.
+    included: '(App|Packages/IsletKit/Sources)/.*\.swift'
+    severity: warning

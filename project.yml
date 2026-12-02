@@ -1,0 +1,43 @@
+# XcodeGen spec. The .xcodeproj is generated (`make generate`) and never
+# committed, so parallel branches cannot conflict on project.pbxproj.
+# Build settings live in Config/*.xcconfig, identity in
+# Config/Identity.xcconfig only. See docs/adr/0002-generated-project-and-identity.md.
+name: BlendedPill
+
+options:
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+  groupSortPosition: top
+
+packages:
+  IsletKit:
+    path: Packages/IsletKit
+
+targets:
+  BlendedPill:
+    type: application
+    platform: macOS
+    configFiles:
+      Debug: Config/Shared.xcconfig
+      Release: Config/Shared.xcconfig
+    sources:
+      - path: App
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: Config
+        excludes:
+          - PrivacyInfo.xcprivacy
+        buildPhase: none
+    dependencies:
+      - package: IsletKit
+        product: IsletKit
+
+schemes:
+  BlendedPill:
+    build:
+      targets:
+        BlendedPill: all
+    run:
+      config: Debug
+    archive:
+      config: Release

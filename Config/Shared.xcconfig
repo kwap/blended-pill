@@ -1,0 +1,40 @@
+// Build settings for the app target, shared by Debug and Release.
+// Identity values live in Identity.xcconfig; do not repeat them here.
+// XcodeGen attaches this file at target level, so it overrides the
+// project-level presets XcodeGen writes into the generated project.
+
+#include "Identity.xcconfig"
+
+// Platform and language
+MACOSX_DEPLOYMENT_TARGET = 27.0
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+GCC_TREAT_WARNINGS_AS_ERRORS = YES
+// The module name is a code identifier, deliberately independent of the
+// user-visible PRODUCT_NAME so a rename does not touch source files.
+PRODUCT_MODULE_NAME = BlendedPill
+
+// Info.plist (generated; there is no Info.plist file in the repo)
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_CFBundleDisplayName = $(PRODUCT_NAME)
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.utilities
+// Agent app: a menu bar extra, no Dock icon, no main menu.
+INFOPLIST_KEY_LSUIElement = YES
+
+// No app icon yet; the asset catalog arrives with the UI work.
+ASSETCATALOG_COMPILER_APPICON_NAME =
+
+// Sandbox, hardened runtime and signing. Local builds are ad-hoc signed
+// ("Sign to Run Locally"), which needs no team. The archive targets in the
+// Makefile override the identity for distribution.
+CODE_SIGN_ENTITLEMENTS = Config/BlendedPill.entitlements
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+ENABLE_HARDENED_RUNTIME = YES
+
+// Hygiene
+DEAD_CODE_STRIPPING = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+LOCALIZATION_PREFERS_STRING_CATALOGS = YES
+SWIFT_EMIT_LOC_STRINGS = YES

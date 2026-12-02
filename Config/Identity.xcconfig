@@ -1,0 +1,23 @@
+// Identity of the app: the only file to edit for a rename, a new bundle ID,
+// a signing team, or a version bump. Everything else (project.yml,
+// Shared.xcconfig, the Makefile, the app's About text) reads these values.
+// See docs/adr/0002-generated-project-and-identity.md.
+
+// User-visible app name. Also the .app bundle and executable name.
+PRODUCT_NAME = Blended Pill
+
+// Reverse-DNS bundle identifier. Changing it after release orphans the
+// sandbox container, preferences and App Store record of the old ID.
+PRODUCT_BUNDLE_IDENTIFIER = io.kwap.blendedPill
+
+// Apple Developer Team ID. Empty means local ad-hoc signing only; the
+// archive targets refuse to run until it is set.
+DEVELOPMENT_TEAM =
+
+// Marketing version (CFBundleShortVersionString) and build number
+// (CFBundleVersion). The build number must increase for every upload.
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+// Copyright line shown in Finder's Get Info and the About panel.
+INFOPLIST_KEY_NSHumanReadableCopyright = Copyright © 2026 Piotr Kwapin. Licensed under GPL-3.0-only.
