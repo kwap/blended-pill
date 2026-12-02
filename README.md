@@ -61,6 +61,14 @@ Local builds are ad-hoc signed and sandboxed. See
   text color from the wallpaper itself. If the wallpaper is bright behind
   the menu bar, the text can turn dark on the black bar. The app will show
   a hint when this happens. Choosing a darker wallpaper or style fixes it.
+- macOS lets an app change the wallpaper of the visible Space only. When
+  you turn the effect off or quit, Spaces you are not looking at keep the
+  baked wallpaper until you visit them while the app runs; it then puts
+  your original back.
+- Before you remove the app, turn the effect off and visit every Space
+  on every display while it runs, so it can put all your original
+  wallpapers back. Removing the app also removes its baked wallpapers, and
+  a Space that still showed one loses its wallpaper.
 - Below the bar, black corner fills match the rounded top corners of
   windows that span the full screen width. Narrower windows show the
   wallpaper at their corners as usual.

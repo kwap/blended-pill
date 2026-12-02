@@ -1,0 +1,9 @@
+image 3472 x 100 px, color space kCGColorSpaceDisplayP3, screen 'Built-in Retina Display' 1736.0 pt wide, scale 2.000
+strip rows 0..<90 (menu bar 45.0 pt), safe-area rows 0..<80 (40.0 pt)
+STRIP      near-black 3.09%, exact #000000 2.51%, mode rgb(0,0,0) 2.5%, mean lum 0.061, lum p50 0.027 p99 0.870 p99.9 1.000, light px 11048
+STRIP background black: NO
+MENU TEXT  LIGHT text on dark background (median lum 0.028), legible, contrast 13.5:1 (WCAG AA needs 4.5:1)
+GAP 40-45  rows 80..<90: near-black 9.76%, exact #000000 4.72%, mode rgb(0,0,1) 5.0%, mean lum 0.021, lum p50 0.017 p99 0.050 p99.9 0.058, light px 0
+ISLAND     near-black 60.09%, exact #000000 58.81%, mode rgb(0,0,0) 58.8%, mean lum 0.009, lum p50 0.000 p99 0.026 p99.9 0.028, light px 0
+BELOW      rows 96..<130: near-black 0.00%, exact #000000 0.00%, mode rgb(11,16,22) 99.1%, mean lum 0.005, lum p50 0.005 p99 0.005 p99.9 0.050, light px 0
+BLACK ENDS: top row is not mostly black, or black reaches the bottom of the capture

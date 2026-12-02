@@ -7,7 +7,7 @@ the old one "Superseded by NNNN".
 
 | ADR | Title | Status |
 | --- | --- | --- |
-| 0001 | Menu bar blackout strategy | Proposed, on the `spike/feasibility` branch until the spike is finished |
+| 0001 | Menu bar blackout strategy | Accepted, with open points to verify |
 | [0002](0002-generated-project-and-identity.md) | Generated Xcode project and one identity file | Accepted |
 | [0003](0003-package-modules.md) | IsletKit modules and dependency graph | Accepted |
 | [0004](0004-quality-gates.md) | Quality gates: lint, format, warnings, private API scan | Accepted |

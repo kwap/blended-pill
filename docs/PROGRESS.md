@@ -24,6 +24,11 @@ Done:
 
 | Item | Branch | Review rounds | Merge commit | Status |
 | --- | --- | --- | --- | --- |
+| scaffold | `feat/scaffold` | 3 | `feat: add project scaffold` (squash) | done |
+| settings-and-bookmarks | `feat/settings-and-bookmarks` | 1 | `feat: add preferences and wallpaper bookmarks` | done |
+| display-geometry | `feat/display-geometry` | 2 | `feat: add display geometry` | done |
+| overlay-windows | `feat/overlay-windows` | 2 | `feat: add black overlay windows` | done |
+| wallpaper-service (with restore) | `feat/wallpaper-service` | 2 | `feat: add wallpaper save and restore` | done |
 
 ## Phase 1: Feasibility spike
 
@@ -43,3 +48,10 @@ Done:
 - Rules while unattended: no branch or worktree deletion, no history rewrite,
   no push, no wallpaper or system setting changes, no signing or notarization.
 - Wallpaper restored to Catalina (Dark) after the spike runs; verified.
+
+Cleanup for the user to approve (created by agent test runs, not deleted):
+
+- `~/Library/Preferences/SettingsTests-7F007FA6-FE4D-4ADE-80FE-00F23FFF93C7.plist`
+- `~/Library/Preferences/SettingsTests-815F2B59-DAA3-4B7C-ABB8-D5A6567E77E1.plist`
+- `~/Library/Containers/local.bookmarkprobe`
+- `~/Library/Containers/local.bookmarkprobe.control`

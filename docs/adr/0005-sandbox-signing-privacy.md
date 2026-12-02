@@ -22,6 +22,26 @@ Status: Accepted (2026-12-02)
   `com.apple.security.files.user-selected.read-only`. No network, no
   Pictures folder, no Apple Events. A new entitlement needs an update to
   this ADR, with the reason.
+- **Security-scoped bookmarks need no extra entitlement**
+  (checked 2026-12-02, macOS 27.2.1). `com.apple.security.files.bookmarks.app-scope`
+  is not added. The `Settings` module creates read-only bookmarks
+  (`.withSecurityScope`, `.securityScopeAllowOnlyReadAccess`), which
+  `user-selected.read-only` allows. Evidence:
+  - An ad-hoc signed, sandboxed probe tool with the app's two
+    entitlements created bookmarks to a file in its container and to a
+    system file. A second launch resolved the bookmark, started access
+    and read the file.
+  - The same probe with `app-sandbox` only failed to create a bookmark
+    (Cocoa error 256, "ScopedBookmarksAgent did not return error domain
+    during creation").
+  - Apple's "Accessing files from the macOS App Sandbox" asks only for
+    the user-selected entitlement. Apple DTS (developer forums thread
+    798402, August 2025) says the user-selected entitlements are accepted
+    in place of `app-scope`, which is meant for helper processes that
+    never show an open panel.
+  - Not covered: a file outside the container, picked in a real open
+    panel, resolved after a relaunch. That needs a person and is part of
+    the manual test matrix once the settings UI exists.
 - **Hardened runtime** is on (`ENABLE_HARDENED_RUNTIME = YES`), as
   notarization requires.
 - **Local builds are ad-hoc signed** (`CODE_SIGN_STYLE = Manual`,

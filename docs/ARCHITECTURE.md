@@ -10,15 +10,20 @@ reasons are in the [ADRs](adr/README.md).
 ## Strategy
 
 The feasibility spike measured the target Mac and decided the strategy
-(ADR 0001, blackout strategy, still being finished on the spike branch).
+([ADR 0001](adr/0001-blackout-strategy.md)).
 In short:
 
 - **Overlay on every display with a camera housing.** A black,
   click-through window at `CGWindowLevelForKey(.desktopWindow) + 1`: above
-  the wallpaper, below desktop icons, app windows and the menu bar.
+  the wallpaper, below desktop icons, app windows and the menu bar. It
+  never becomes key, joins every Space, stays put in Mission Control, and
+  paints opaque #000000 from a shape layer. Its `sharingType` is
+  `.readOnly`, so screenshots show the bar as the user sees it.
 - **Strip height = menu bar height**, not `safeAreaInsets.top`. On the
   target Mac the menu bar is 45 pt (90 px at 2x) and the camera housing
-  40 pt. A 40 pt strip leaves a wallpaper band under the island.
+  40 pt. A 40 pt strip leaves a wallpaper band under the island. While
+  the menu bar is hidden, the height comes from `NSMenu.menuBarHeight`
+  (not yet measured with auto-hide).
 - **Concave corner fills** below the strip at both screen edges. They are
   black squares with a quarter circle cut out, so the wallpaper does not show
   in the rounded top corners of windows that fill the screen. Both the
@@ -54,11 +59,11 @@ from the start, so feature branches do not edit `Package.swift`.
 
 | Module | Responsibility | Depends on | System frameworks | Isolation |
 | --- | --- | --- | --- | --- |
-| `DisplayGeometry` | Which screens have a camera housing. Menu bar height per screen. Strip and corner fill shapes in points and pixels. | nothing | Foundation, CoreGraphics. AppKit only in the `NSScreen` adapter. | Sendable values; adapter `@MainActor` |
-| `Settings` | Persisted preferences and security-scoped bookmarks. | nothing | Foundation | Sendable values |
-| `WallpaperProcessing` | Read, composite and write static and dynamic HEIC. Keep the frame count, primary index, color space, bit depth and `apple_desktop` XMP. Cache output by source hash and screen size. | nothing | ImageIO, CoreGraphics | Not main-actor; Sendable inputs and outputs |
-| `WallpaperService` | Protocol over the `NSWorkspace` desktop image API. Get and set the wallpaper per screen, save and restore originals, classify wallpapers (file, system asset, video, placeholder). | `DisplayGeometry` | AppKit (`NSWorkspace`) | `@MainActor` |
-| `Overlay` | One black strip window per screen and its lifecycle. | `DisplayGeometry` | AppKit | `@MainActor` |
+| `DisplayGeometry` | Which screens have a camera housing. Menu bar height per screen. The strip and corner fillets in points and pixels, as one `CGPath` that the overlay draws. `WallpaperProcessing` may not import this module, so baking draws the same shape from its own copy, in image pixels. Stable display IDs for persisting. | nothing | CoreGraphics. AppKit and ColorSync (display UUID) only in the `NSScreen` adapter. | Sendable values; adapter `@MainActor` |
+| `Settings` | Persisted preferences and security-scoped bookmarks. | nothing | Foundation, Observation | Sendable values; observable model `@MainActor` |
+| `WallpaperProcessing` | Read, composite and write static JPEG, PNG and HEIC and dynamic HEIC (`WallpaperBaker`). Keep the format, frame count, primary index, color space, bit depth, orientation and metadata, including the `apple_desktop` XMP. Cache output by source hash and parameters. | nothing | ImageIO, CoreGraphics, CryptoKit (SHA-256) | Not main-actor (`@concurrent`); Sendable inputs and outputs |
+| `WallpaperService` | Protocol over the `NSWorkspace` desktop image API. Get and set the wallpaper per display, classify wallpapers (image, processed, placeholder, system asset, video, unsupported, unreadable), record originals in a ledger and restore them (see [Wallpaper ledger](#wallpaper-ledger)). | `DisplayGeometry` | AppKit (`NSWorkspace`, `NSScreen`) only in the `SystemDesktopImages` adapter; UniformTypeIdentifiers | `@MainActor` |
+| `Overlay` | One black window per screen that paints the `BlackoutShape`, and a controller that creates, moves and closes them to match the wanted shapes. | `DisplayGeometry` | AppKit | `@MainActor` |
 | `Coordinator` | Policy: for each screen, choose overlay, baked wallpaper, or both. React to notifications and recover after a crash. | all five above | AppKit notifications | `@MainActor` |
 
 The app target imports only `Coordinator` and `Settings`. This app rule is
@@ -109,7 +114,52 @@ Rules:
    changes is an open question for the coordinator item. There are no
    timers.
 4. **Disable or quit.** Remove the overlays and restore every original
-   wallpaper that was replaced.
+   wallpaper that was replaced, on the Space each display shows. Other
+   Spaces are restored when they become visible (see below).
+
+### Wallpaper ledger
+
+`WallpaperChanger` in `WallpaperService` is the only code that replaces a
+wallpaper. Its rules:
+
+- **Replace only what can be set back exactly**: a plain image file the
+  app can read (`WallpaperKind.image`). Placeholders, Apple's wallpapers
+  (anything under `/System`, `com.apple.mobileAssetDesktop`,
+  `com.apple.idleassetsd`, `.madesktop`), movies, other files and
+  unreadable files are never replaced.
+- **Record before set.** The ledger (JSON, in Application Support) maps
+  each processed file to its original: URL, options, displays, and a
+  security-scoped bookmark as opaque bytes (refreshed when a newer one
+  comes in). It is written to a temporary file, flushed with
+  `F_FULLFSYNC`, renamed, and the folder flushed, all before the
+  wallpaper changes. A crash before the set leaves a harmless entry; a
+  crash after it is restored at the next launch. Restoring sets the
+  recorded URL; the bookmark only grants access.
+- **Never record our own output.** Every file in the processed directory
+  is the app's own, with or without an entry. Re-applying over one keeps
+  its original; without an entry the app refuses to replace or restore it
+  and reports it.
+- **Leave the user's choice alone.** Restoring acts only when a display
+  shows a processed file.
+- **Failures are reported** (thrown, or per display from `restoreAll`) and
+  keep the entry.
+- **The ledger is never overwritten blindly.** A ledger the file system
+  cannot read, or one from a newer app version, stays in place and
+  nothing new is applied in that run. Only bytes that were read and do
+  not decode are moved aside unchanged, and a new ledger starts.
+- **Processed files with an entry are never deleted**, for example when
+  trimming a cache: a Space that is not visible may still show one.
+- **One processed file per original and options.** Processing must give
+  each original file and options pair its own file name, for example by
+  putting the options in the cache key.
+- **Spaces.** `NSWorkspace` reads and sets the wallpaper of the current
+  Space only. Entries are therefore never removed after a restore, and
+  the coordinator must call `restore(_:)` for a display whenever another
+  Space becomes visible while the effect is off, and on screen changes for
+  displays that come back. A Space nobody visits while the app runs keeps
+  the baked wallpaper. If the same processed file would replace the same
+  image with other options on another Space, `apply` refuses
+  (`conflictingOriginal`) and that Space gets the overlay only.
 
 ## Concurrency
 
@@ -167,8 +217,27 @@ pt at 2x). See the spike evidence for details.
   non-file choices. For Apple dynamic wallpapers, it returns the asset
   without the chosen style.
 - The sandbox cannot read `~/Library/Application Support/com.apple.mobileAssetDesktop/`.
-- Lossy HEVC bleeds into the last rows of a black strip. Ending the black
-  on a 16 px boundary keeps the menu bar rows at exactly #000000.
+- Lossy coding bleeds into the last rows of a black strip, so baked
+  black ends where the format's blocks end (ADR 0001, decision 1). That
+  keeps the menu bar rows at exactly #000000.
+  - HEIC: on a 32 px line (HEVC's largest transform block) and at least
+    3 rows past the menu bar. A 16 px line is not enough from about
+    2048 px wide: there the encoder uses 32 px blocks over smooth
+    content, and black ending inside one leaked 1 to 2/255 up to 16 rows
+    above its end. The last black row always blends with the row below
+    it (chroma upsampling, up to 53/255).
+  - JPEG: on a 16 px line, no extra rows. PNG: no extra rows.
+  - The extra rows show as black below the menu bar, more for upscaled
+    images: a 1280 x 800 HEIC on the built-in display adds 46 pt.
+- ImageIO's `CGImageDestination` keeps every added image until it
+  finalizes. 16 frames of 6016 x 3384 px peaked at 1.5 GB.
+  `WallpaperProcessing` spools composited frames to files to stay at about
+  four frames. The spool files of all frames stay on disk until the encode
+  ends (1.3 GB for 16 such frames at 8 bits), and the encode cannot be
+  cancelled.
+- For a truncated HEIC, ImageIO still returns a frame image, which then
+  draws nothing. Its pixel data is nil, which is how a damaged frame is
+  detected.
 - The scaffold's status item is hosted by the system `MenuBarAgent`
   process: its log shows "Creating status item ... isAllowed: true" for the
   app, and the app owns no window in `CGWindowListCopyWindowInfo`. (Some
