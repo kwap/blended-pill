@@ -22,7 +22,11 @@ public struct Preferences: Sendable, Equatable {
     /// The default corner fillet radius, in points.
     public static let defaultCornerRadius = 28.0
 
-    /// Whether the effect is on, `true` by default.
+    /// Whether the effect is on, `false` by default.
+    ///
+    /// Off until the user turns it on, in the first-run window or the menu,
+    /// so a new install changes no wallpaper before the user has read what
+    /// the app does (ADR 0009).
     public var isEnabled: Bool
     /// Which displays get the effect, ``DisplayScope/cameraHousingOnly`` by default.
     public var displayScope: DisplayScope
@@ -62,7 +66,7 @@ public struct Preferences: Sendable, Equatable {
     ///   - hasCompletedFirstRun: Whether the first-run introduction is done.
     ///   - wallpaperBookmarks: The chosen wallpaper bookmarks by display.
     public init(
-        isEnabled: Bool = true,
+        isEnabled: Bool = false,
         displayScope: DisplayScope = .cameraHousingOnly,
         cornerRadius: Double = Self.defaultCornerRadius,
         safetyMargin: Int = 0,

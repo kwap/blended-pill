@@ -24,6 +24,9 @@ targets:
       - path: App
       - path: Config/PrivacyInfo.xcprivacy
         buildPhase: resources
+      # Shown in Settings › About.
+      - path: LICENSE
+        buildPhase: resources
       - path: Config
         excludes:
           - PrivacyInfo.xcprivacy

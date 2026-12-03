@@ -1,0 +1,112 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ (%lld)" : {
+      "comment" : "Name of a display that shares its name, numbered. The arguments are the name and its number.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$lld)"
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "comment" : "Status menu line for one display: the display name, then its state in a few words.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "A black overlay covers the menu bar while the black bar is baked into a copy of your wallpaper." : {
+      "comment" : "Explains that a wallpaper is being baked."
+    },
+    "Another display reports the same identifier, so the two cannot be told apart and this one is left alone." : {
+      "comment" : "Explains a display that repeats another display's identifier."
+    },
+    "Baking or setting the wallpaper failed, so a black overlay covers the menu bar. It is tried again when you open the menu, after waking, or when a display or setting changes." : {
+      "comment" : "Overlay only: baking or setting the wallpaper failed."
+    },
+    "Chosen file: %@" : {
+      "comment" : "The wallpaper file the user chose for a display. The argument is the file name."
+    },
+    "Display %lld" : {
+      "comment" : "Name of a display the system gives no name. The argument is its position in the list."
+    },
+    "Off" : {
+      "comment" : "Display state: the black menu bar is turned off."
+    },
+    "Off, no camera housing" : {
+      "comment" : "Display state: the display has no camera housing and only those are included."
+    },
+    "Off, no menu bar" : {
+      "comment" : "Display state: the display shows no menu bar."
+    },
+    "Off, same ID as another display" : {
+      "comment" : "Display state: another display reports the same identifier."
+    },
+    "On" : {
+      "comment" : "Display state: the full effect, black bar baked in."
+    },
+    "On, overlay only" : {
+      "comment" : "Display state: a black overlay covers the menu bar, but the wallpaper is not baked."
+    },
+    "On, preparing the wallpaper" : {
+      "comment" : "Display state: the overlay shows while the wallpaper is baked."
+    },
+    "Putting the original wallpaper back failed, so the copy with the black bar stays for now. It is tried again at the next change, for example when you open the menu, and at the next launch." : {
+      "comment" : "A display's original wallpaper could not be restored."
+    },
+    "The black bar is baked into a copy of your wallpaper, so the menu bar is black and its text light. Turning the black menu bar off or quitting puts your original wallpaper back on the Space this display shows. Other Spaces get it back when you next visit them while the app runs with the black menu bar off." : {
+      "comment" : "Explains the full effect on a display."
+    },
+    "The black menu bar is turned off." : {
+      "comment" : "Explains a display while the effect is off."
+    },
+    "The chosen file cannot be found, for example because it was deleted or its disk is not connected." : {
+      "comment" : "The wallpaper file the user chose for a display no longer resolves."
+    },
+    "The menu bar text is dark, which is hard to read on black. macOS picks the text color from the wallpaper, and the black bar is not baked into the wallpaper of a display marked “overlay only”. Choose a darker wallpaper or a dark style in System Settings › Wallpaper, or one of your own image files shown with Fill Screen." : {
+      "comment" : "Legibility hint, shown when the menu bar text turned dark over the black bar."
+    },
+    "The record of replaced wallpapers cannot be read, or comes from a newer version of the app. It is kept as it is, and no wallpaper is replaced while this lasts: only the black overlay covers the menu bar." : {
+      "comment" : "The ledger of replaced wallpapers cannot be used in this run."
+    },
+    "The record of replaced wallpapers cannot be used, so no wallpaper is replaced for now. A black overlay covers the menu bar." : {
+      "comment" : "Overlay only: the ledger of replaced wallpapers is unusable."
+    },
+    "The record of replaced wallpapers was damaged, so it was moved aside and a new one started. Wallpapers replaced before, for example on Spaces you have not visited since, are not put back on their own. If a Space keeps a wallpaper with a black bar after you turn the black menu bar off, choose its wallpaper again in System Settings › Wallpaper." : {
+      "comment" : "The ledger of replaced wallpapers was damaged and set aside."
+    },
+    "The wallpaper is not shown with Fill Screen, the only placement the baked bar fits, so a black overlay covers the menu bar. To bake it, choose Fill Screen in System Settings › Wallpaper." : {
+      "comment" : "Overlay only: the wallpaper placement is not Fill Screen."
+    },
+    "This display has no camera housing. To include it, apply the black menu bar to all displays in General." : {
+      "comment" : "Explains a display left out because it has no camera housing."
+    },
+    "This display shows a video wallpaper. It cannot be changed, so a black overlay covers the menu bar." : {
+      "comment" : "Overlay only: a video wallpaper."
+    },
+    "This display shows an Apple wallpaper, a color, or another wallpaper that is not an image file. It cannot be changed, so a black overlay covers the menu bar." : {
+      "comment" : "Overlay only: the wallpaper is Apple's, a color, or not a file."
+    },
+    "This display shows no menu bar, because the displays share Spaces. Turn on “Displays have separate Spaces” in System Settings › Desktop & Dock to give it one." : {
+      "comment" : "Explains a display without a menu bar."
+    },
+    "This display shows “%@”, a copy baked earlier, but the record of its original is lost, so it can be neither updated nor put back. Choose your wallpaper again in System Settings › Wallpaper." : {
+      "comment" : "Overlay only: a baked copy whose original is not recorded. The argument is its file name."
+    },
+    "This display shows “%@”, which may not be read without your permission, so a black overlay covers the menu bar. Choose that file to allow it." : {
+      "comment" : "Overlay only: the wallpaper file needs permission. The argument is its file name."
+    },
+    "“%@” is not a JPEG, PNG or HEIC image, so the black bar cannot be baked into it. A black overlay covers the menu bar." : {
+      "comment" : "Overlay only: the wallpaper's format is not supported. The argument is its file name."
+    }
+  },
+  "version" : "1.0"
+}

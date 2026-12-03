@@ -41,7 +41,15 @@ bundle ID, team and version live only in `Config/Identity.xcconfig`.
 | `make lint` | SwiftLint, `swift format lint`, private API source scan |
 | `make format` | Rewrites Swift sources with `swift format` |
 | `make test` | IsletKit tests and the tool self-tests |
-| `make build` | Builds the app, fails on any warning, scans the binary for private API |
+| `make build` | Builds the app, fails on any warning or an out-of-date String Catalog, scans the binary for private API |
+| `make verify` | Screenshot check of the menu bar (needs an unlocked screen and Screen Recording permission for the terminal) |
+| `make strings` | Updates the String Catalogs from the strings the last build found in the code |
+
+User-facing text belongs in a String Catalog (English only for now):
+`Text("...")` and `String(localized:)` in the app, and
+`LocalizedStringResource(..., bundle: #bundle)` in the package. After
+adding or changing text, run `make build`, then `make strings`, and commit
+the catalog changes.
 
 ## Rules
 

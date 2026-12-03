@@ -5,8 +5,8 @@
 //   display. SystemDesktopImages is the only code that calls the setter.
 // - WallpaperKind: which wallpapers may be replaced. Only a plain image file
 //   the app can read is replaced, because only that can be set back exactly.
-// - WallpaperChanger: apply, restore, restoreAll and launch recovery, with a
-//   ledger file written before every change.
+// - WallpaperChanger: apply, restore and restoreAll, with a ledger file
+//   written before every change.
 //
 // See docs/ARCHITECTURE.md ("Wallpaper ledger") for the Spaces rules.
 

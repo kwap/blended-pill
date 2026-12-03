@@ -23,6 +23,10 @@ public struct ScreenMetrics: Sendable, Equatable {
     public var auxiliaryTopLeftArea: CGRect?
     /// The usable area right of the camera housing (`NSScreen.auxiliaryTopRightArea`).
     public var auxiliaryTopRightArea: CGRect?
+    /// The display's name for people (`NSScreen.localizedName`).
+    ///
+    /// For example "Built-in Display". Empty when unknown.
+    public var name: String
 
     /// Creates screen metrics from reported values.
     ///
@@ -34,6 +38,7 @@ public struct ScreenMetrics: Sendable, Equatable {
     ///   - safeAreaTop: The camera housing height in points, 0 when there is none.
     ///   - auxiliaryTopLeftArea: The area left of the housing, if any.
     ///   - auxiliaryTopRightArea: The area right of the housing, if any.
+    ///   - name: The display's localized name, empty when unknown.
     public init(
         id: DisplayID,
         frame: CGRect,
@@ -41,7 +46,8 @@ public struct ScreenMetrics: Sendable, Equatable {
         backingScaleFactor: Double,
         safeAreaTop: Double = 0,
         auxiliaryTopLeftArea: CGRect? = nil,
-        auxiliaryTopRightArea: CGRect? = nil
+        auxiliaryTopRightArea: CGRect? = nil,
+        name: String = ""
     ) {
         self.id = id
         self.frame = frame
@@ -50,6 +56,7 @@ public struct ScreenMetrics: Sendable, Equatable {
         self.safeAreaTop = safeAreaTop
         self.auxiliaryTopLeftArea = auxiliaryTopLeftArea
         self.auxiliaryTopRightArea = auxiliaryTopRightArea
+        self.name = name
     }
 
     /// Whether the screen has a camera housing (notch or Dynamic Island).

@@ -1,0 +1,214 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ Settings" : {
+      "comment" : "Settings window title; the argument is the app name."
+    },
+    "%@ is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details." : {
+
+    },
+    "%@ points" : {
+
+    },
+    "%@ pt" : {
+
+    },
+    "%lld px" : {
+
+    },
+    "A copy of your wallpaper gets the black bar" : {
+
+    },
+    "A solid black menu bar, so the camera housing blends into it." : {
+
+    },
+    "About" : {
+
+    },
+    "About %@" : {
+      "comment" : "Status menu item; the argument is the app name."
+    },
+    "Access to your wallpaper file" : {
+
+    },
+    "All displays" : {
+
+    },
+    "Allow Access" : {
+      "comment" : "Open panel button that gives the app access to the chosen file."
+    },
+    "Allow Access to File…" : {
+
+    },
+    "Allow access to the wallpaper file of %@" : {
+
+    },
+    "Apple's wallpapers, videos, and pictures shown other than with Fill Screen are not replaced. A black bar drawn over them covers the menu bar area instead. Over a bright wallpaper, the menu bar text may then turn dark." : {
+
+    },
+    "Apply to" : {
+
+    },
+    "Before you remove the app, turn the black menu bar off and visit every Space on every display, so all your original wallpapers are back. Removing the app can also remove its baked wallpapers, and a Space that still shows one then loses its wallpaper." : {
+
+    },
+    "Black Menu Bar" : {
+      "comment" : "Status menu item that turns the effect on and off."
+    },
+    "Black menu bar" : {
+
+    },
+    "Choose the image file that “%@” shows as its wallpaper, to allow access to it. This does not change the wallpaper." : {
+      "comment" : "Open panel message; the argument is the display name."
+    },
+    "Close" : {
+      "comment" : "Window menu item."
+    },
+    "Copy" : {
+      "comment" : "Edit menu item."
+    },
+    "Corner radius" : {
+
+    },
+    "Default" : {
+
+    },
+    "Displays" : {
+
+    },
+    "Displays with a camera housing" : {
+
+    },
+    "Done" : {
+
+    },
+    "Edit" : {
+      "comment" : "Main menu title."
+    },
+    "Forget Choice" : {
+
+    },
+    "Forget the wallpaper chosen for %@" : {
+
+    },
+    "GNU General Public License, version 3" : {
+
+    },
+    "General" : {
+
+    },
+    "Makes the menu bar solid black, so the camera housing blends into it." : {
+
+    },
+    "No displays found." : {
+
+    },
+    "None" : {
+
+    },
+    "Not Now" : {
+
+    },
+    "Nothing changes on your screen until you turn the black menu bar on. You can turn it off at any time from the menu bar." : {
+
+    },
+    "Open Login Items Settings…" : {
+
+    },
+    "Open at login" : {
+
+    },
+    "Open at login could not be changed." : {
+
+    },
+    "Quit %@" : {
+      "comment" : "Menu item that quits the app; the argument is the app name."
+    },
+    "Review Problems…" : {
+      "comment" : "Status menu item, shown when something needs the user. Opens Settings on Displays."
+    },
+    "Safety margin" : {
+
+    },
+    "Select All" : {
+      "comment" : "Edit menu item."
+    },
+    "Settings…" : {
+      "comment" : "Status menu item."
+    },
+    "Shape" : {
+
+    },
+    "Show in Finder" : {
+
+    },
+    "Some wallpapers stay as they are" : {
+
+    },
+    "The App Sandbox keeps the app from reading most of your files. When a display needs its wallpaper file, Settings › Displays says so: click Allow Access to File… and choose that same file. This does not change your wallpaper." : {
+
+    },
+    "The black bar is baked into a copy of the wallpaper file a display shows, and the copy is shown in its place. When that file may not be read, use Allow Access to File… and choose the same file. Only the file the display shows, with Fill Screen, gets the black bar. Allowing access does not change your wallpaper; pick wallpapers in System Settings › Wallpaper." : {
+
+    },
+    "The black menu bar is on. You can turn it off at any time from the menu bar." : {
+
+    },
+    "The corners are black curves below the menu bar at both screen edges. They hide the wallpaper beside the rounded top corners of windows that fill the screen; 0 pt turns them off. The safety margin adds rows of black pixels below the menu bar, in case a thin line of wallpaper shows there." : {
+
+    },
+    "The file could not be remembered." : {
+      "comment" : "Alert title when the app cannot keep access to a chosen wallpaper file."
+    },
+    "The license text is missing from this copy. Read it at https://www.gnu.org/licenses/gpl-3.0.html." : {
+
+    },
+    "Turn On Black Menu Bar" : {
+
+    },
+    "Turning the black menu bar off or quitting puts your original wallpaper back on the Space each display shows. Other Spaces get theirs back when you next visit them while the app runs with the black menu bar off." : {
+
+    },
+    "Turning the black menu bar off or quitting puts your original wallpaper back on the Space each display shows. macOS lets apps change the wallpaper of that Space only, so other Spaces get theirs back when you next visit them while the app runs with the black menu bar off." : {
+
+    },
+    "Use the default corner radius" : {
+
+    },
+    "Version %@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Version %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "View License…" : {
+
+    },
+    "Wallpaper files" : {
+
+    },
+    "Welcome to %@" : {
+
+    },
+    "When a display shows your own picture with Fill Screen, the app bakes the black bar into a copy of the picture and shows the copy as the wallpaper. Your picture itself is not changed, and dynamic wallpapers keep changing through the day." : {
+
+    },
+    "Window" : {
+      "comment" : "Main menu title."
+    },
+    "Your original wallpaper comes back" : {
+
+    },
+    "Your original wallpapers" : {
+
+    },
+    "macOS waits for your approval before it opens the app at login. Allow the app in the Login Items settings." : {
+
+    }
+  },
+  "version" : "1.0"
+}

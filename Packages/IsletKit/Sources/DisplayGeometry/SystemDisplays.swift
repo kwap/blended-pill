@@ -45,7 +45,8 @@ extension ScreenMetrics {
             backingScaleFactor: Double(screen.backingScaleFactor),
             safeAreaTop: Double(screen.safeAreaInsets.top),
             auxiliaryTopLeftArea: screen.auxiliaryTopLeftArea,
-            auxiliaryTopRightArea: screen.auxiliaryTopRightArea
+            auxiliaryTopRightArea: screen.auxiliaryTopRightArea,
+            name: screen.localizedName
         )
     }
 }

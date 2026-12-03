@@ -13,6 +13,9 @@ the old one "Superseded by NNNN".
 | [0004](0004-quality-gates.md) | Quality gates: lint, format, warnings, private API scan | Accepted |
 | [0005](0005-sandbox-signing-privacy.md) | Sandbox, entitlements, signing and privacy manifest | Accepted |
 | [0006](0006-license-and-cla.md) | GPL-3.0-only with a contributor license agreement | Accepted |
+| [0007](0007-coordinator-policy.md) | Coordinator policy, triggers and restore | Accepted |
+| [0008](0008-menu-and-settings-ui.md) | Status item, Settings window and status text | Accepted |
+| [0009](0009-first-run-and-launch-at-login.md) | First run, launch at login and the app icon | Accepted |
 
 Template:
 

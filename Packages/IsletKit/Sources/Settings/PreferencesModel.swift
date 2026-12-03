@@ -54,6 +54,21 @@ public final class PreferencesModel {
         preferences.wallpaperBookmarks[displayID] = try bookmarks.bookmark(for: url)
     }
 
+    /// Where the wallpaper file chosen for a display is now, to show its name.
+    ///
+    /// It only resolves the bookmark: it neither starts access nor
+    /// refreshes a stale bookmark, and never shows UI or mounts a volume.
+    ///
+    /// - Parameter displayID: The identifier passed to ``setWallpaper(_:forDisplay:)``.
+    /// - Returns: The file's URL, or `nil` when no file was chosen or the
+    ///   bookmark no longer resolves.
+    public func chosenWallpaper(forDisplay displayID: String) -> URL? {
+        guard let bookmark = preferences.wallpaperBookmarks[displayID] else {
+            return nil
+        }
+        return try? bookmarks.resolve(bookmark).url
+    }
+
     /// Runs `body` with read access to the wallpaper chosen for a display.
     ///
     /// Access ends when `body` returns or throws. A stale bookmark is replaced

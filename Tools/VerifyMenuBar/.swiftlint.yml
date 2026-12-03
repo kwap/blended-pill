@@ -1,0 +1,15 @@
+# The repository's rules, applied to this tool package. `make lint` runs
+# SwiftLint from this directory, because the root configuration lists only
+# the app and IsletKit paths.
+parent_config: ../../.swiftlint.yml
+
+included:
+  - Package.swift
+  - Sources
+  - Tests
+
+# The parent's paths are linted by the root run already.
+excluded:
+  - .build
+  - ../../App
+  - ../../Packages

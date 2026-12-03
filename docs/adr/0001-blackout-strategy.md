@@ -244,3 +244,29 @@ Need the user's hands (one batch):
   screen, and window screenshots of other apps.
 - Clicking through the strip and the fillets.
 - Eye check of the island edges.
+- Added 2026-12-03 (coordinator, ADR 0007). Assumptions the code relies
+  on, unverified on a real screen:
+  - System Settings' "Fill Screen" reports `allowClipping == true` in
+    `desktopImageOptions(for:)`, and the other placements do not. Only
+    Fill Screen is baked; if the assumption is wrong, nothing is baked
+    or other placements are baked wrongly.
+  - `desktopImageOptions(for:)` returns the options last set, fill color
+    included, so restoring with the shown options keeps the user's
+    placement and color.
+  - Logout and shutdown call `applicationShouldTerminate(_:)` (sudden and
+    automatic termination are disabled), and the synchronous restore
+    finishes before the session ends.
+  - `sessionDidResignActive` arrives before another user takes the screen
+    in fast user switching, and `sessionDidBecomeActive` when the user
+    returns.
+  - `activeSpaceDidChange` is posted for a Space change on any display,
+    and `didWake` or `screensDidWake` after sleep.
+  - Opening the status item's menu calls its delegate's
+    `menuWillOpen(_:)`, which drives `refresh()`. (Amended 2026-12-03 by
+    ADR 0008: an `NSStatusItem` replaced the `MenuBarExtra`, whose menu
+    was assumed to post `NSMenu.didBeginTrackingNotification`.)
+  - Key-value observation of `NSApplication.effectiveAppearance` fires on
+    a Light/Dark switch.
+  - Screens with no menu bar ("Displays have separate Spaces" off, any
+    screen but the primary) get no shape at all, neither overlay nor
+    bake. Check whether such a screen with a camera housing needs one.

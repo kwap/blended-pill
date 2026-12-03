@@ -1,0 +1,33 @@
+#!/bin/bash
+# Screenshot check of the menu bar. Captures the top of each display with a
+# camera housing (`screencapture -x -R`) and checks with pixels that the
+# menu bar strip is #000000 apart from menu titles, status items and the
+# island, that the corner fillets below it are dark, and that the menu text
+# is light and legible. Prints PASS or FAIL.
+#
+#   verify-menubar [--all] [--fillet-radius PT] [--menu-bar-height PT] [--out DIR]
+#   verify-menubar --image PNG --menu-bar-height PT [--scale N] [--island MIN-MAX]
+#   verify-menubar --help
+#
+# Captures and the report go to build/verify/<time>/ (gitignored; never
+# commit them: the menu bar shows app names and status items). Needs an
+# unlocked screen and Screen Recording permission for the terminal.
+# `make verify` runs it. The code is the Swift package in
+# Tools/VerifyMenuBar; this wrapper builds it on first use.
+set -euo pipefail
+
+tools="$(cd "$(dirname "$0")" && pwd)"
+root="$(dirname "$tools")"
+package="$tools/VerifyMenuBar"
+log="$package/.build/verify-menubar-build.log"
+
+mkdir -p "$package/.build"
+if ! swift build --package-path "$package" -c release --product verify-menubar > "$log" 2>&1; then
+    cat "$log" >&2
+    echo "verify-menubar: building the tool failed" >&2
+    exit 2
+fi
+binary="$(swift build --package-path "$package" -c release --show-bin-path)/verify-menubar"
+
+# A later --out on the command line wins over this default.
+exec "$binary" --out "$root/build/verify" "$@"

@@ -28,10 +28,11 @@ struct RecoveryTests {
         desktop.attach(builtIn, showing: dunes, options: fit)
         try makeChanger(desktop, folder).apply(baked, to: builtIn)
 
-        let recovery = makeChanger(desktop, folder).recoverAtLaunch()
+        let relaunched = makeChanger(desktop, folder)
+        let results = relaunched.restoreAll()
 
-        #expect(recovery.ledgerProblem == nil)
-        #expect(try recovery.results[builtIn]?.get() == .restored(OriginalWallpaper(url: dunes, options: fit)))
+        #expect(relaunched.ledgerProblem == nil)
+        #expect(try results[builtIn]?.get() == .restored(OriginalWallpaper(url: dunes, options: fit)))
         #expect(desktop.shown(on: builtIn) == DesktopImage(url: dunes, options: fit))
     }
 
@@ -45,10 +46,10 @@ struct RecoveryTests {
         desktop.beforeSet = nil
 
         let relaunched = makeChanger(desktop, folder)
-        let recovery = relaunched.recoverAtLaunch()
+        let results = relaunched.restoreAll()
 
         #expect(relaunched.entries.map(\.processedFile) == [baked])
-        #expect(try recovery.results[builtIn]?.get() == .notOurs)
+        #expect(try results[builtIn]?.get() == .notOurs)
         #expect(desktop.shown(on: builtIn) == DesktopImage(url: dunes, options: fit))
         #expect(desktop.sets.isEmpty)
     }
@@ -63,16 +64,19 @@ struct RecoveryTests {
         desktop.attach(external, showing: dunes)
 
         let changer = makeChanger(desktop, folder)
-        let recovery = changer.recoverAtLaunch()
+        let results = changer.restoreAll()
 
-        guard case .setAside(let movedTo, _) = try #require(recovery.ledgerProblem) else {
-            Issue.record("Expected the ledger to be set aside, got \(String(describing: recovery.ledgerProblem))")
+        guard case .setAside(let movedTo, _) = try #require(changer.ledgerProblem) else {
+            Issue.record("Expected the ledger to be set aside, got \(String(describing: changer.ledgerProblem))")
             return
         }
         #expect(try Data(contentsOf: movedTo) == contents)
+        #expect(changer.mayHaveLostEntries)
+        // It stays known in later runs, which read the new ledger fine.
+        #expect(makeChanger(desktop, folder).mayHaveLostEntries)
         // The processed file it may have recorded stays, and is reported.
         #expect(throws: WallpaperServiceError.unknownOriginal(processedFile: baked)) {
-            try recovery.results[builtIn]?.get()
+            try results[builtIn]?.get()
         }
         #expect(desktop.shown(on: builtIn)?.url == baked)
         // A new ledger works.
@@ -94,6 +98,32 @@ struct RecoveryTests {
         }
         #expect(desktop.sets.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: folder.ledger.path))
+    }
+
+    @Test("A ledger missing while processed files exist counts as lost, also in later runs")
+    func missingLedgerIsLost() throws {
+        desktop.attach(builtIn, showing: dunes)
+
+        let changer = makeChanger(desktop, folder)
+        try changer.apply(baked, to: builtIn)
+
+        #expect(changer.mayHaveLostEntries)
+        #expect(makeChanger(desktop, folder).mayHaveLostEntries)
+    }
+
+    @Test("A first run starts an empty ledger, so losing it later is noticed")
+    func firstRunStartsLedger() throws {
+        let fresh = try TestFolder()
+        desktop.attach(builtIn, showing: dunes)
+
+        let first = makeChanger(desktop, fresh)
+        #expect(FileManager.default.fileExists(atPath: fresh.ledger.path))
+        try first.apply(try fresh.processed("Dunes-black.heic"), to: builtIn)
+
+        #expect(!first.mayHaveLostEntries)
+        #expect(!makeChanger(desktop, fresh).mayHaveLostEntries)
+        try FileManager.default.removeItem(at: fresh.ledger)
+        #expect(makeChanger(desktop, fresh).mayHaveLostEntries)
     }
 
     @Test("A ledger from a newer version stays in place, and nothing new is applied")

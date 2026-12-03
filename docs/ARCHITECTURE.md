@@ -43,28 +43,31 @@ In short:
 
 | Path | Contents |
 | --- | --- |
-| `App/` | Thin app target: entry point, menu bar extra, settings scene, wiring. No logic. |
+| `App/` | Thin app target: entry point, status item, Settings and first-run windows, wiring, the app's String Catalog, and the icon (`Assets.xcassets`). No logic. |
 | `Packages/IsletKit/` | Local Swift package with all logic, tested with `swift test`. |
 | `Config/` | `Identity.xcconfig` (name, bundle ID, team, version: the only place), `Shared.xcconfig`, entitlements, privacy manifest. |
-| `Tools/` | `check-private-api` (and later `verify-menubar`), with self-tests in `Tools/tests/`. |
+| `Tools/` | `check-private-api` with self-tests in `Tools/tests/`, `verify-menubar`, a wrapper around the Swift package in `Tools/VerifyMenuBar/` (with its own tests), and `make-app-icon.swift`, which draws the committed icon PNGs (ADR 0009). |
 | `docs/` | This file, ADRs, progress log, kickoff brief. |
 | `project.yml` | XcodeGen spec. The `.xcodeproj` is generated and never committed. |
-| `Makefile` | `bootstrap`, `generate`, `build`, `test`, `lint`, `format`, `verify`, `archive-mas`, `archive-direct`, `clean`. |
+| `Makefile` | `bootstrap`, `generate`, `build`, `strings`, `test`, `lint`, `format`, `verify`, `archive-mas`, `archive-direct`, `clean`. |
 
 ## Modules
 
 IsletKit has one library product, `IsletKit`, made of six modules. Each
 module has a test target of the same name plus `Tests`. All of them exist
-from the start, so feature branches do not edit `Package.swift`.
+from the start, so feature branches do not change the module graph in
+`Package.swift`. Other package settings change only with an ADR, as the
+English default localization and `Coordinator`'s String Catalog did
+([ADR 0008](adr/0008-menu-and-settings-ui.md)).
 
 | Module | Responsibility | Depends on | System frameworks | Isolation |
 | --- | --- | --- | --- | --- |
-| `DisplayGeometry` | Which screens have a camera housing. Menu bar height per screen. The strip and corner fillets in points and pixels, as one `CGPath` that the overlay draws. `WallpaperProcessing` may not import this module, so baking draws the same shape from its own copy, in image pixels. Stable display IDs for persisting. | nothing | CoreGraphics. AppKit and ColorSync (display UUID) only in the `NSScreen` adapter. | Sendable values; adapter `@MainActor` |
-| `Settings` | Persisted preferences and security-scoped bookmarks. | nothing | Foundation, Observation | Sendable values; observable model `@MainActor` |
+| `DisplayGeometry` | Which screens have a camera housing. Menu bar height per screen. The strip and corner fillets in points and pixels, as one `CGPath` that the overlay draws. `WallpaperProcessing` may not import this module, so baking draws the same shape from its own copy, in image pixels. Stable display IDs for persisting, and display names for the UI. | nothing | CoreGraphics. AppKit and ColorSync (display UUID) only in the `NSScreen` adapter. | Sendable values; adapter `@MainActor` |
+| `Settings` | Persisted preferences, security-scoped bookmarks, the first-run decision, and launch at login (`LoginItemModel`, ADR 0009). | nothing | Foundation, Observation. ServiceManagement (`SMAppService`) only in the `SystemLoginItem` adapter. | Sendable values; observable models `@MainActor` |
 | `WallpaperProcessing` | Read, composite and write static JPEG, PNG and HEIC and dynamic HEIC (`WallpaperBaker`). Keep the format, frame count, primary index, color space, bit depth, orientation and metadata, including the `apple_desktop` XMP. Cache output by source hash and parameters. | nothing | ImageIO, CoreGraphics, CryptoKit (SHA-256) | Not main-actor (`@concurrent`); Sendable inputs and outputs |
 | `WallpaperService` | Protocol over the `NSWorkspace` desktop image API. Get and set the wallpaper per display, classify wallpapers (image, processed, placeholder, system asset, video, unsupported, unreadable), record originals in a ledger and restore them (see [Wallpaper ledger](#wallpaper-ledger)). | `DisplayGeometry` | AppKit (`NSWorkspace`, `NSScreen`) only in the `SystemDesktopImages` adapter; UniformTypeIdentifiers | `@MainActor` |
 | `Overlay` | One black window per screen that paints the `BlackoutShape`, and a controller that creates, moves and closes them to match the wanted shapes. | `DisplayGeometry` | AppKit | `@MainActor` |
-| `Coordinator` | Policy: for each screen, choose overlay, baked wallpaper, or both. React to notifications and recover after a crash. | all five above | AppKit notifications | `@MainActor` |
+| `Coordinator` | Policy: for each screen, choose overlay, baked wallpaper, or both. React to notifications, bake one file at a time, restore on disable and quit, recover after a crash, and publish a status per screen for the UI (ADR 0007). Say that status in plain language (`StatusText`), with its English text in the module's String Catalog (ADR 0008). | all five above | AppKit (notifications, appearance), CryptoKit (bake file names), os (logging) | `@MainActor`; bakes run on the baker; `StatusText` is a Sendable value |
 
 The app target imports only `Coordinator` and `Settings`. This app rule is
 a convention checked in review: the app links the whole `IsletKit`
@@ -83,10 +86,12 @@ Rules:
   module. Change the graph only together with
   [ADR 0003](adr/0003-package-modules.md).
 - **The app target holds no logic.** It builds the live implementations,
-  hands them to `Coordinator`, and binds the SwiftUI views to `Settings`.
+  hands them to `Coordinator`, binds the SwiftUI views to `Settings`, and
+  lays out the `StatusText` that `Coordinator` builds. What the UI says
+  about the status is decided and tested in the package.
 - **System APIs sit behind protocols** at the module edge: `NSScreen`,
   `NSWorkspace`, `NSWindow` creation, `UserDefaults`,
-  `NotificationCenter`. The protocol and its live implementation live in
+  `NotificationCenter`, `SMAppService`. The protocol and its live implementation live in
   the module. Tests use fakes, so policy and geometry are tested without a
   window server.
 - **Public API only.** `Tools/check-private-api` is a heuristic guard for
@@ -98,24 +103,82 @@ Rules:
 
 ## Runtime flow
 
-1. **Launch.** The app wires the live services into `Coordinator`. If a
-   previous run died while a baked wallpaper was set, the coordinator first
-   restores the recorded originals.
+1. **Launch.** The app installs its hidden main menu, builds
+   `BlackoutCoordinator.live(preferences:)`, which returns `nil` when
+   another copy holds the instance lock (the app then quits), adds the
+   status item, and calls `start()`. The first pass is the crash
+   recovery: with the effect off it restores the recorded originals; with
+   it on it keeps baked files that are still right and re-bakes the rest.
+   The effect is off by default, so on a first run this pass changes
+   nothing on screen. The app then shows the first-run window, and only
+   the user turns the effect on (ADR 0009).
 2. **Apply.** For each screen that qualifies (camera housing by default,
-   all screens as an option):
-   - Compute the strip and corner fills from `DisplayGeometry`.
+   all screens as an option) and shows a menu bar:
+   - Compute the strip and corner fills from `DisplayGeometry`, with the
+     user's radius and safety margin.
    - Show the overlay window.
-   - If the wallpaper is a plain image file, bake it in the background
-     (`WallpaperProcessing`), then set it on the main actor
-     (`WallpaperService`). Remember the original first.
+   - If the wallpaper is the user's own image file shown with Fill
+     Screen, bake it in the background (`WallpaperProcessing`), one file
+     at a time, then set it on the main actor (`WallpaperService`), which
+     records the original first. Anything else keeps the overlay only,
+     with a reason in the status.
 3. **React, never poll.** Re-apply on
    `NSApplication.didChangeScreenParametersNotification`, active Space
-   changes, wake, and appearance changes. A public signal for wallpaper
-   changes is an open question for the coordinator item. There are no
+   changes, wake, screens waking, the session becoming active again,
+   appearance changes, relevant preference changes, and the app's menu
+   opening (`refresh()`). Wake, session and screen events and `refresh()`
+   also retry failures. A new menu bar text color is a trigger too: the
+   status item reports its button's `effectiveAppearance`. macOS has no
+   public wallpaper change notification, so a new wallpaper is baked at
+   the next of these. A burst of events runs one pass. There are no
    timers.
 4. **Disable or quit.** Remove the overlays and restore every original
-   wallpaper that was replaced, on the Space each display shows. Other
-   Spaces are restored when they become visible (see below).
+   wallpaper that was replaced, on the Space each display shows. While
+   the effect is off, other Spaces are restored when they become
+   visible. The app calls `stop()` from `applicationShouldTerminate(_:)`
+   and disables sudden termination, so logout restores too.
+
+### User interface
+
+The app uses the AppKit life cycle (ADR 0008):
+
+- **Status item** (`StatusItemController`): an `NSStatusItem` whose
+  menu holds the on/off switch, one status line per display, "Review
+  Problems…" when something needs the user, Settings, About and Quit.
+  Its button's `effectiveAppearance` feeds `menuBarTextDidChange(_:)`;
+  opening the menu calls `refresh()`.
+- **Settings window** (`SettingsWindowController`, `SettingsView`): an
+  `NSWindow` the app owns, so it can activate itself and bring the window
+  to the front, on the active Space. Opening the app again (Finder,
+  Spotlight) shows it too, since a crowded menu bar can hide the status
+  item. Pages: General (on/off, open at login, which displays, corner
+  radius, safety margin, and how the original wallpapers come back,
+  including before removing the app), Displays (each display's state, problems, the
+  legibility hint, and the wallpaper file chosen for it), About (version,
+  GPL-3.0 notice and license text).
+- **First-run window** (`WelcomeWindowController`, `WelcomeView`),
+  shown at launch until the user ends the first run: what the app
+  replaces and restores, the Spaces limit, the overlay-only cases, file
+  access, "Open at login", and "Turn On Black Menu Bar". "Not Now" or
+  closing it leaves the effect off (ADR 0009).
+- **Open at login** (`LoginItemControls` over `LoginItemModel`): a switch
+  that shows `SMAppService.mainApp`'s status and registers or
+  unregisters only when the user flips it. While macOS waits for
+  approval it offers to open the Login Items settings. The status is read
+  again when a window shows it and when the app becomes active.
+- **Displays** are listed in the coordinator's order, keyed by position,
+  because two displays can report the same identifier. Displays that
+  share a name are numbered ("LG UltraFine (2)").
+- **Wallpaper files.** "Allow Access to File…" opens an `NSOpenPanel`
+  for any image and stores a bookmark with
+  `PreferencesModel.setWallpaper(_:forDisplay:)`. The coordinator uses
+  the bookmark only to read the file a display shows; choosing a file
+  never changes the wallpaper.
+- **Text.** Every user-facing string is in a String Catalog:
+  `App/Localizable.xcstrings` for the views and menus, and
+  `Coordinator`'s `Resources/Localizable.xcstrings` for `StatusText`.
+  English only. `make strings` updates both from the code, and
+  `make build` fails while one is out of date.
 
 ### Wallpaper ledger
 
@@ -134,7 +197,9 @@ wallpaper. Its rules:
   `F_FULLFSYNC`, renamed, and the folder flushed, all before the
   wallpaper changes. A crash before the set leaves a harmless entry; a
   crash after it is restored at the next launch. Restoring sets the
-  recorded URL; the bookmark only grants access.
+  recorded URL, with the options the display shows now (the user may
+  have changed the placement meanwhile); the bookmark only grants
+  access.
 - **Never record our own output.** Every file in the processed directory
   is the app's own, with or without an entry. Re-applying over one keeps
   its original; without an entry the app refuses to replace or restore it
@@ -147,17 +212,26 @@ wallpaper. Its rules:
   cannot read, or one from a newer app version, stays in place and
   nothing new is applied in that run. Only bytes that were read and do
   not decode are moved aside unchanged, and a new ledger starts.
+- **Where files live.** `wallpaper-ledger.json`, the processed folder
+  `Baked Wallpapers/` and `instance.lock` sit in the app's Application
+  Support folder (inside the sandbox container), never in Caches: the
+  system may purge Caches while a Space still shows a baked file. Only
+  the copy holding the lock reads or writes them.
 - **Processed files with an entry are never deleted**, for example when
-  trimming a cache: a Space that is not visible may still show one.
-- **One processed file per original and options.** Processing must give
-  each original file and options pair its own file name, for example by
-  putting the options in the cache key.
+  trimming a cache: a Space that is not visible may still show one. The
+  coordinator deletes only baked files that no entry records, no visible
+  display shows and no bake of this run made, and never while the
+  ledger has a problem or once one may have been lost (set aside, or
+  missing while processed files existed; `mayHaveLostEntries`). The
+  first run writes an empty ledger, so a missing one later means lost.
+- **One processed file per original and options.** The coordinator
+  passes `WallpaperBaker` a variant made from the original's path and
+  options, which goes into the file name.
 - **Spaces.** `NSWorkspace` reads and sets the wallpaper of the current
   Space only. Entries are therefore never removed after a restore, and
-  the coordinator must call `restore(_:)` for a display whenever another
-  Space becomes visible while the effect is off, and on screen changes for
-  displays that come back. A Space nobody visits while the app runs keeps
-  the baked wallpaper. If the same processed file would replace the same
+  the coordinator calls `restore(_:)` for each display in every pass
+  while the effect is off, including after Space and screen changes. A
+  Space nobody visits while the app runs keeps the baked wallpaper. If the same processed file would replace the same
   image with other options on another Space, `apply` refuses
   (`conflictingOriginal`) and that Space gets the overlay only.
 
@@ -179,11 +253,30 @@ wallpaper. Its rules:
 - The goal is at least 80 % line coverage of IsletKit
   (`swift test --enable-code-coverage`). Tests must be fast and
   deterministic, with no sleeps.
-- The app target has no logic and so no unit tests. On-screen behavior is
-  checked by `Tools/verify-menubar` (backlog item `verify-tooling`) and by
-  the manual matrix in `docs/TESTING.md` (Phase 4).
-- `Tools/tests/` holds the self-tests of the repository tools. `make test`
-  runs them.
+- The app target has no logic and so no unit tests. The text it shows
+  about the status comes from `StatusText`, tested in `CoordinatorTests`
+  together with the Coordinator String Catalog. On-screen behavior is
+  checked by `make verify` and by the manual matrix in `docs/TESTING.md`
+  (Phase 4).
+- `make verify` runs `Tools/verify-menubar`. It captures the top of each
+  display with a camera housing (`screencapture -x -R`) and checks the
+  pixels:
+  - Strip: the menu bar rows are #000000 apart from menu titles, status
+    items and the island (housing plus 60 pt each side). At least 75 % of
+    the pixels, and every pixel in the top and bottom 4 pt.
+  - Corners: at least 99 % of each corner fillet's pixels are dark (no
+    channel above 24). A window or desktop icon over a corner also fails.
+  - Text: the menu titles left of the island are light, with a contrast of
+    at least 4.5:1.
+  - It prints PASS or FAIL and keeps the captures and the report in
+    `build/verify/<time>/`. Never commit them: the menu bar shows app
+    names and status items. It stops with a clear message (exit 2) when
+    the screen is locked or Screen Recording permission is missing.
+  - `--image` checks a saved capture instead, so the checks are tested
+    with generated PNGs.
+- `Tools/tests/` holds the self-tests of the shell tools, and
+  `Tools/VerifyMenuBar/Tests` the tests of `verify-menubar`. `make test`
+  runs both.
 
 ## Build and quality gates
 
@@ -193,8 +286,9 @@ wallpaper. Its rules:
     private API source scan.
   - `test`: `swift test`, failing on any warning, plus the tool
     self-tests.
-  - `build`: XcodeGen, then `xcodebuild`, failing on any warning, then
-    the private API scan of the built app.
+  - `build`: XcodeGen, then `xcodebuild`, failing on any warning or an
+    out-of-date String Catalog, then the private API scan of the built
+    app.
 - The project is generated from `project.yml`. Build settings live in
   `Config/*.xcconfig`, never in the Xcode UI
   ([ADR 0002](adr/0002-generated-project-and-identity.md)).
@@ -221,7 +315,7 @@ pt at 2x). See the spike evidence for details.
   black ends where the format's blocks end (ADR 0001, decision 1). That
   keeps the menu bar rows at exactly #000000.
   - HEIC: on a 32 px line (HEVC's largest transform block) and at least
-    3 rows past the menu bar. A 16 px line is not enough from about
+    3 rows past the covered rows (the menu bar plus the safety margin). A 16 px line is not enough from about
     2048 px wide: there the encoder uses 32 px blocks over smooth
     content, and black ending inside one leaked 1 to 2/255 up to 16 rows
     above its end. The last black row always blends with the row below
@@ -238,9 +332,10 @@ pt at 2x). See the spike evidence for details.
 - For a truncated HEIC, ImageIO still returns a frame image, which then
   draws nothing. Its pixel data is nil, which is how a damaged frame is
   detected.
-- The scaffold's status item is hosted by the system `MenuBarAgent`
-  process: its log shows "Creating status item ... isAllowed: true" for the
-  app, and the app owns no window in `CGWindowListCopyWindowInfo`. (Some
-  other apps' status items still show up as their own layer 25 windows.)
-  Screenshot tooling should not look for a status item window owned by the
-  app.
+- The scaffold's status item (SwiftUI `MenuBarExtra`) was hosted by the
+  system `MenuBarAgent` process: its log shows "Creating status item ...
+  isAllowed: true" for the app, and the app owns no window in
+  `CGWindowListCopyWindowInfo`. (Some other apps' status items still show
+  up as their own layer 25 windows.) Screenshot tooling should not look
+  for a status item window owned by the app. The AppKit `NSStatusItem`
+  that replaced it has not been checked for this yet.

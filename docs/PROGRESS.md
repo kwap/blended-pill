@@ -29,6 +29,10 @@ Done:
 | display-geometry | `feat/display-geometry` | 2 | `feat: add display geometry` | done |
 | overlay-windows | `feat/overlay-windows` | 2 | `feat: add black overlay windows` | done |
 | wallpaper-service (with restore) | `feat/wallpaper-service` | 2 | `feat: add wallpaper save and restore` | done |
+| heic-processing | `feat/heic-processing` | 2 | `feat: add wallpaper baking for HEIC and images` | done |
+| coordinator (with restore on quit and crash) | `feat/coordinator` | 2 | `feat: add coordinator and restore on quit` | done |
+| verify-tooling | `feat/verify-tooling` | 1 | `feat: add menu bar screenshot check` | done; no live capture yet (screen locked) |
+| menu-bar-extra-and-settings-ui, localization-ready | `feat/settings-ui` | 2 | `feat: add status menu and settings window` | done |
 
 ## Phase 1: Feasibility spike
 

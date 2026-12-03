@@ -15,6 +15,7 @@ let strictSettings: [SwiftSetting] = [
 struct Module {
     let name: String
     let dependencies: [Target.Dependency]
+    var resources: [Resource] = []
 }
 
 let modules: [Module] = [
@@ -31,12 +32,15 @@ let modules: [Module] = [
             "Settings",
             "WallpaperProcessing",
             "WallpaperService",
-        ]
+        ],
+        // The String Catalog with the status text for the UI.
+        resources: [.process("Resources")]
     ),
 ]
 
 let package = Package(
     name: "IsletKit",
+    defaultLocalization: "en",
     platforms: [.macOS("27.0")],
     products: [
         .library(name: "IsletKit", targets: modules.map(\.name))
@@ -46,6 +50,7 @@ let package = Package(
             .target(
                 name: module.name,
                 dependencies: module.dependencies,
+                resources: module.resources,
                 swiftSettings: strictSettings
             ),
             .testTarget(

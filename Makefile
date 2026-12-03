@@ -11,13 +11,15 @@ CONFIGURATION ?= Debug
 BUILD_DIR := build
 DERIVED_DATA := $(BUILD_DIR)/DerivedData
 PACKAGE_DIR := Packages/IsletKit
+VERIFY_DIR := Tools/VerifyMenuBar
 
 # The app name comes from the identity file, so a rename stays a one-file
 # change. PRODUCT_NAME there must be a literal value.
 APP_NAME := $(shell sed -n 's/^PRODUCT_NAME[[:space:]]*=[[:space:]]*//p' Config/Identity.xcconfig | sed 's/[[:space:]]*$$//')
 APP := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/$(APP_NAME).app
 
-SWIFT_SOURCES := App $(PACKAGE_DIR)/Package.swift $(PACKAGE_DIR)/Sources $(PACKAGE_DIR)/Tests
+SWIFT_SOURCES := App $(PACKAGE_DIR)/Package.swift $(PACKAGE_DIR)/Sources $(PACKAGE_DIR)/Tests \
+	$(VERIFY_DIR)/Package.swift $(VERIFY_DIR)/Sources $(VERIFY_DIR)/Tests
 SHIPPING_SOURCES := App $(PACKAGE_DIR)/Sources
 REQUIRED_TOOLS := xcodebuild swift xcodegen swiftlint
 
@@ -25,18 +27,30 @@ REQUIRED_TOOLS := xcodebuild swift xcodegen swiftlint
 # -warnings-as-errors in logged command lines.
 WARNING_PATTERN := (^|: )warning: |^--- xcodebuild: WARNING
 
-.PHONY: all help bootstrap generate build test lint format verify archive-mas archive-direct clean
+# Each String Catalog, paired with the folder where the build writes the
+# strings the compiler finds in its target's code (SWIFT_EMIT_LOC_STRINGS).
+# xcodebuild does not update the catalogs: `make strings` does, and
+# `make build` fails while one is out of date. See ADR 0008.
+INTERMEDIATES := $(DERIVED_DATA)/Build/Intermediates.noindex
+STRING_CATALOGS := \
+	App/Localizable.xcstrings=$(INTERMEDIATES)/BlendedPill.build/$(CONFIGURATION)/BlendedPill.build/Objects-normal \
+	$(PACKAGE_DIR)/Sources/Coordinator/Resources/Localizable.xcstrings=$(INTERMEDIATES)/IsletKit.build/$(CONFIGURATION)/Coordinator-t.build/Objects-normal
+STRINGS_CHECK_DIR := $(BUILD_DIR)/strings-check
+
+.PHONY: all help bootstrap generate build strings test lint format verify archive-mas archive-direct clean
 
 all: lint test build
 
 help:
 	@echo "make bootstrap       check required tools, then generate the project"
 	@echo "make generate        generate $(PROJECT) from project.yml (XcodeGen)"
-	@echo "make build           build the app ($(CONFIGURATION)), fail on warnings, scan the binary for private API"
+	@echo "make build           build the app ($(CONFIGURATION)), fail on warnings or stale String Catalogs,"
+	@echo "                     scan the binary for private API"
+	@echo "make strings         update the String Catalogs from the strings the last build found in the code"
 	@echo "make test            run the IsletKit tests and the tool self-tests"
 	@echo "make lint            SwiftLint, swift format lint, private API source scan"
 	@echo "make format          rewrite Swift sources with swift format"
-	@echo "make verify          screenshot check of the menu bar (not implemented yet)"
+	@echo "make verify          screenshot check of the menu bar: black strip, dark corners, light text"
 	@echo "make archive-mas     Mac App Store archive (not implemented yet)"
 	@echo "make archive-direct  Developer ID archive and notarized DMG (not implemented yet)"
 	@echo "make clean           remove build output and the generated project"
@@ -72,8 +86,30 @@ build: generate
 	@if grep -E '$(WARNING_PATTERN)' $(BUILD_DIR)/xcodebuild.log >&2; then \
 		echo "build: FAILED, warnings above" >&2; exit 1; \
 	fi
+	@# Syncs a copy of each catalog and fails if that changes it: a string
+	@# is missing, unused, or has a new comment. The copy keeps the file
+	@# name, because sync matches it to the table name.
+	@i=0; for pair in $(STRING_CATALOGS); do \
+		catalog=$${pair%%=*}; extracted=$${pair#*=}; i=$$((i + 1)); \
+		files=$$(find "$$extracted" -name '*.stringsdata' 2>/dev/null || true); \
+		if [[ -z $$files ]]; then echo "build: FAILED, no extracted strings in $$extracted" >&2; exit 1; fi; \
+		copy="$(STRINGS_CHECK_DIR)/$$i/$${catalog##*/}"; mkdir -p "$${copy%/*}"; cp "$$catalog" "$$copy"; \
+		xcrun xcstringstool sync "$$copy" --stringsdata $$files 2>/dev/null; \
+		if ! cmp -s "$$catalog" "$$copy"; then \
+			echo "build: FAILED, $$catalog is out of date; run make strings" >&2; exit 1; \
+		fi; \
+	done
 	@Tools/check-private-api --binary "$(APP)"
 	@echo "build: OK, $(APP)"
+
+strings:
+	@for pair in $(STRING_CATALOGS); do \
+		catalog=$${pair%%=*}; extracted=$${pair#*=}; \
+		files=$$(find "$$extracted" -name '*.stringsdata' 2>/dev/null || true); \
+		if [[ -z $$files ]]; then echo "strings: no extracted strings in $$extracted; run make build" >&2; exit 1; fi; \
+		xcrun xcstringstool sync "$$catalog" --stringsdata $$files; \
+	done
+	@echo "strings: OK; review the catalog changes with git diff"
 
 test:
 	@mkdir -p $(BUILD_DIR)
@@ -85,10 +121,18 @@ test:
 	fi
 	@grep -E '^(✔|✘) (Test run|Suite)' $(BUILD_DIR)/swift-test.log | grep -v 'with 0 tests' || true
 	@Tools/tests/check-private-api-test
+	@if ! swift test --package-path $(VERIFY_DIR) > $(BUILD_DIR)/verify-menubar-test.log 2>&1; then \
+		cat $(BUILD_DIR)/verify-menubar-test.log >&2; echo "test: FAILED (verify-menubar)" >&2; exit 1; \
+	fi
+	@if grep -E '$(WARNING_PATTERN)' $(BUILD_DIR)/verify-menubar-test.log >&2; then \
+		echo "test: FAILED, warnings above (verify-menubar)" >&2; exit 1; \
+	fi
+	@grep -E '^(✔|✘) Test run' $(BUILD_DIR)/verify-menubar-test.log | sed 's/^/verify-menubar: /'
 	@echo "test: OK"
 
 lint:
 	@swiftlint lint --strict --quiet
+	@cd $(VERIFY_DIR) && swiftlint lint --strict --quiet
 	@swift format lint --strict --recursive --parallel $(SWIFT_SOURCES)
 	@Tools/check-private-api --sources $(SHIPPING_SOURCES)
 	@echo "lint: OK"
@@ -96,10 +140,10 @@ lint:
 format:
 	@swift format format --in-place --recursive --parallel $(SWIFT_SOURCES)
 
+# Needs an unlocked screen and Screen Recording permission for the terminal.
+# Captures and the report go to build/verify/<time>/; never commit them.
 verify:
-	@echo "verify: not implemented yet. Tools/verify-menubar (backlog item verify-tooling) will" >&2
-	@echo "        screenshot the menu bar and check that the strip is #000000." >&2
-	@exit 1
+	@Tools/verify-menubar
 
 archive-mas:
 	@echo "archive-mas: not implemented yet (Phase 4, release prep). It will need DEVELOPMENT_TEAM" >&2
@@ -112,4 +156,4 @@ archive-direct:
 	@exit 1
 
 clean:
-	rm -rf $(BUILD_DIR) $(PROJECT) $(PACKAGE_DIR)/.build
+	rm -rf $(BUILD_DIR) $(PROJECT) $(PACKAGE_DIR)/.build $(VERIFY_DIR)/.build

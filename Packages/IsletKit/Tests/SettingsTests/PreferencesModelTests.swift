@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import Synchronization
 import Testing
 
 @testable import Settings
@@ -19,7 +18,7 @@ struct PreferencesModelTests {
     func defaults() {
         let model = PreferencesModel(store: InMemoryKeyValueStore(), bookmarks: FakeBookmarks())
 
-        #expect(model.preferences.isEnabled)
+        #expect(!model.preferences.isEnabled)
         #expect(model.preferences.displayScope == .cameraHousingOnly)
         #expect(model.preferences.cornerRadius == 28)
         #expect(model.preferences.safetyMargin == 0)
@@ -31,7 +30,7 @@ struct PreferencesModelTests {
     func persists() {
         let store = InMemoryKeyValueStore()
         let changed = Preferences(
-            isEnabled: false,
+            isEnabled: true,
             displayScope: .allDisplays,
             cornerRadius: 24.5,
             safetyMargin: 2,
@@ -92,7 +91,7 @@ struct PreferencesModelTests {
 
         #expect(model.preferences.cornerRadius == 0)
         #expect(model.preferences.safetyMargin == 2)
-        #expect(model.preferences.isEnabled)
+        #expect(!model.preferences.isEnabled)
         #expect(model.preferences.displayScope == .cameraHousingOnly)
         #expect(model.preferences.wallpaperBookmarks.isEmpty)
     }
@@ -107,7 +106,7 @@ struct PreferencesModelTests {
             changes.increment()
         }
 
-        model.preferences.isEnabled = false
+        model.preferences.isEnabled = true
 
         #expect(changes.value == 1)
     }
@@ -174,11 +173,20 @@ struct WallpaperBookmarkTests {
         let relaunched = PreferencesModel(store: store, bookmarks: FakeBookmarks())
         #expect(try await relaunched.withWallpaperAccess(forDisplay: "built-in") { $0 } == moved)
     }
-}
 
-/// Counts observation callbacks, which may arrive on any thread.
-private final class Counter: Sendable {
-    private let count = Mutex(0)
-    var value: Int { count.withLock { $0 } }
-    func increment() { count.withLock { $0 += 1 } }
+    @Test("The chosen file is found where it is now, without starting access; none when unknown")
+    func chosenWallpaper() throws {
+        let bookmarks = FakeBookmarks()
+        let model = PreferencesModel(store: InMemoryKeyValueStore(), bookmarks: bookmarks)
+        try model.setWallpaper(dunes, forDisplay: "built-in")
+        let moved = URL(filePath: "/Users/someone/Wallpapers/Dunes.heic")
+        bookmarks.script { $0.movedFiles[dunes.path] = moved }
+
+        #expect(model.chosenWallpaper(forDisplay: "built-in") == moved)
+        #expect(model.chosenWallpaper(forDisplay: "external") == nil)
+        #expect(!bookmarks.calls.contains { if case .start = $0 { true } else { false } })
+
+        bookmarks.script { $0.resolutionFails = true }
+        #expect(model.chosenWallpaper(forDisplay: "built-in") == nil)
+    }
 }

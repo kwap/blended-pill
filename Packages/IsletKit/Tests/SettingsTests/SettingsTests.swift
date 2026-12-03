@@ -74,3 +74,10 @@ final class FakeBookmarks: SecurityScopedBookmarks {
         state.withLock { $0.calls.append(.stop(url)) }
     }
 }
+
+/// Counts observation callbacks, which may arrive on any thread.
+final class Counter: Sendable {
+    private let count = Mutex(0)
+    var value: Int { count.withLock { $0 } }
+    func increment() { count.withLock { $0 += 1 } }
+}

@@ -77,6 +77,9 @@ Status: Accepted (2026-12-02)
     entry points, gets past it. Review has to catch that. Do not keep
     extending the rules to chase bypasses.
 - No CI service yet. There is no remote; the gate runs locally.
+- Amended 2026-12-03: `make build` also fails when a String Catalog
+  misses a string the code uses or keeps one it does not; `make strings`
+  updates them (ADR 0008, decision 8).
 
 ## Consequences
 

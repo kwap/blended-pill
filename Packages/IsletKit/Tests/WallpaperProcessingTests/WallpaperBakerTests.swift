@@ -257,6 +257,31 @@ struct WallpaperBakerTests {
         #expect(workspace.cachedFiles().count == 3)
     }
 
+    @Test("A variant gives the same content and parameters a file of its own")
+    func variant() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let source = workspace.file("static.png")
+        try Fixture.write([try Fixture.frame(width: 64, height: 40)], to: source, type: "public.png")
+        let baker = WallpaperBaker(cacheDirectory: workspace.cache)
+
+        let plain = try await baker.bake(source, with: Self.parameters)
+        let first = try await baker.bake(source, with: Self.parameters, variant: "a1")
+        let second = try await baker.bake(source, with: Self.parameters, variant: "b2")
+        let again = try await baker.bake(source, with: Self.parameters, variant: "a1")
+
+        #expect(Set([plain.url, first.url, second.url]).count == 3)
+        #expect(first.url.lastPathComponent.hasSuffix("-a1.png"))
+        #expect(again == BakedWallpaper(url: first.url, wasCached: true))
+        await #expect(throws: WallpaperProcessingError.self) {
+            try await baker.bake(source, with: Self.parameters, variant: "../escape")
+        }
+        await #expect(throws: WallpaperProcessingError.self) {
+            try await baker.bake(source, with: Self.parameters, variant: "")
+        }
+        #expect(workspace.cachedFiles().count == 3)
+    }
+
     static func fileNumber(_ url: URL) throws -> Int {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         return try #require(attributes[.systemFileNumber] as? Int)

@@ -36,14 +36,6 @@ public enum RestoreOutcome: Sendable, Equatable {
     case notOurs
 }
 
-/// What ``WallpaperChanger/recoverAtLaunch()`` found and did.
-public struct LaunchRecovery: Sendable {
-    /// Why the ledger from the last run could not be used, if it could not.
-    public var ledgerProblem: LedgerProblem?
-    /// The restore result for each attached display.
-    public var results: [DisplayID: Result<RestoreOutcome, any Error>]
-}
-
 /// Sets processed wallpapers and restores the user's originals.
 ///
 /// Safety rules:
@@ -74,15 +66,36 @@ public final class WallpaperChanger {
     /// Why the ledger from the last run could not be used, if it could not.
     public let ledgerProblem: LedgerProblem?
 
+    /// Whether an earlier ledger may have recorded processed files that
+    /// ``entries`` does not list, in this run or an earlier one.
+    ///
+    /// That is the case when a damaged ledger was moved aside, or when the
+    /// ledger was missing while the processed directory held files. Such
+    /// files may still show on Spaces nobody visited, so do not delete
+    /// unrecorded processed files while this is true.
+    public var mayHaveLostEntries: Bool {
+        ledgerWentMissing || store.mayHaveLostEntries()
+    }
+
     private let desktop: any DesktopImageProviding
     private let fileAccess: any FileAccessProviding
     private let store: LedgerStore
     private let processedDirectory: URL
+    private let ledgerWentMissing: Bool
 
     /// Creates the changer and reads the ledger from the last run.
     ///
-    /// An unreadable ledger is moved aside and reported in ``ledgerProblem``;
-    /// it is never overwritten.
+    /// A ledger is never overwritten. One whose bytes were read but do not
+    /// decode is moved aside, a new one starts, and ``ledgerProblem`` says
+    /// where it went. One the file system cannot read, or one from a newer
+    /// version of the app, stays where it is; ``ledgerProblem`` reports it
+    /// as unavailable and ``apply(_:to:options:originalBookmark:)`` refuses
+    /// to replace anything in this run.
+    ///
+    /// Without a ledger file, an empty one is written at once, so a ledger
+    /// missing in a later run means it was lost. When processed files exist
+    /// but the ledger does not, that is recorded for good
+    /// (``mayHaveLostEntries``).
     ///
     /// - Parameters:
     ///   - desktop: The desktop image API, ``SystemDesktopImages`` in the app.
@@ -101,7 +114,23 @@ public final class WallpaperChanger {
         self.fileAccess = fileAccess
         self.processedDirectory = processedDirectory
         store = LedgerStore(url: ledgerURL)
+        let ledgerExisted = FileManager.default.fileExists(atPath: ledgerURL.path)
         (entries, ledgerProblem) = store.load()
+        ledgerWentMissing = !ledgerExisted && Self.holdsFiles(processedDirectory)
+        if ledgerWentMissing {
+            logger.error("Wallpaper ledger missing while processed files exist; they are all kept")
+            do {
+                try store.markLost()
+            } catch {
+                logger.error("Could not note the missing wallpaper ledger: \(error, privacy: .private)")
+            }
+        } else if !ledgerExisted {
+            do {
+                try store.save([])
+            } catch {
+                logger.error("Could not start the wallpaper ledger: \(error, privacy: .private)")
+            }
+        }
         if let ledgerProblem {
             // The problem includes file paths, which hold the user name.
             logger.error("Wallpaper ledger unusable: \(String(describing: ledgerProblem), privacy: .private)")
@@ -154,9 +183,12 @@ public final class WallpaperChanger {
     ///   - options: The options to set it with. `nil` uses the original's.
     ///   - originalBookmark: A bookmark to the current wallpaper file, if the
     ///     app has one. It is recorded so the original can be read and set
-    ///     again from the sandbox. When the processed file is already
-    ///     recorded for this original, a different non-nil bookmark replaces
-    ///     the recorded one, for example after a stale bookmark was refreshed.
+    ///     again from the sandbox. It is used only while the display shows
+    ///     the user's own image: when it shows a processed file, the
+    ///     original and its bookmark come from the ledger. When the
+    ///     processed file is already recorded for this original, a different
+    ///     non-nil bookmark replaces the recorded one, for example after a
+    ///     stale bookmark was refreshed.
     /// - Throws: A ``WallpaperServiceError`` when the wallpaper may not be
     ///   replaced or setting it fails, or the file system error when the
     ///   ledger cannot be written (then nothing is set).
@@ -184,7 +216,9 @@ public final class WallpaperChanger {
         if let url = current.image.url, url.isSameFile(as: processedFile) {
             return
         }
-        try record(processedFile, replacing: original, on: display)
+        // Over a processed file, the original's bookmark is another entry's
+        // copy, possibly older than the one recorded here: keep ours.
+        try record(processedFile, replacing: original, on: display, updatingBookmark: current.kind == .image)
         try set(processedFile, options: options ?? original.options, on: display)
     }
 
@@ -199,10 +233,15 @@ public final class WallpaperChanger {
     /// that was moved or deleted is reported as
     /// ``WallpaperServiceError/originalUnavailable(_:)``.
     ///
+    /// The original is set with the options the display shows now, not the
+    /// recorded ones. They are the same unless the user changed them while
+    /// the processed file showed, for example to another placement; that
+    /// choice is kept.
+    ///
     /// - Parameter display: An attached display.
-    /// - Returns: ``RestoreOutcome/restored(_:)``, or
-    ///   ``RestoreOutcome/notOurs`` when the display shows a wallpaper the app
-    ///   did not set.
+    /// - Returns: ``RestoreOutcome/restored(_:)`` with the original as
+    ///   recorded, or ``RestoreOutcome/notOurs`` when the display shows a
+    ///   wallpaper the app did not set.
     /// - Throws: ``WallpaperServiceError/displayNotConnected(_:)``,
     ///   ``WallpaperServiceError/unknownOriginal(processedFile:)``,
     ///   ``WallpaperServiceError/originalUnavailable(_:)``,
@@ -220,7 +259,7 @@ public final class WallpaperChanger {
             guard original.url.isReadableRegularFile else {
                 throw WallpaperServiceError.originalUnavailable(original.url)
             }
-            try set(original.url, options: original.options, on: display)
+            try set(original.url, options: current.options, on: display)
         }
         return .restored(original)
     }
@@ -239,15 +278,15 @@ public final class WallpaperChanger {
         return results
     }
 
-    /// Restores what an earlier run left set, at launch.
-    ///
-    /// The ledger was read when the changer was created. This restores every
-    /// attached display that shows a processed file, as ``restoreAll()``
-    /// does, and reports any problem with the ledger.
-    ///
-    /// - Returns: The ledger problem, if any, and the result per display.
-    public func recoverAtLaunch() -> LaunchRecovery {
-        LaunchRecovery(ledgerProblem: ledgerProblem, results: restoreAll())
+    /// Whether a folder holds a regular file, hidden files aside.
+    private static func holdsFiles(_ directory: URL) -> Bool {
+        let files =
+            (try? FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            )) ?? []
+        return files.contains { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
     }
 
     private func isProcessed(_ url: URL) -> Bool {
@@ -260,14 +299,28 @@ public final class WallpaperChanger {
 
     /// Adds the processed file to the ledger and saves it, unless it is
     /// already recorded for this original, bookmark and display.
-    private func record(_ processedFile: URL, replacing original: OriginalWallpaper, on display: DisplayID) throws {
+    ///
+    /// - Parameters:
+    ///   - processedFile: The file about to be set.
+    ///   - original: The user's wallpaper it replaces.
+    ///   - display: The display it is set on.
+    ///   - updatingBookmark: Whether a non-nil bookmark of `original`
+    ///     replaces the one recorded for the processed file.
+    /// - Throws: ``WallpaperServiceError/conflictingOriginal(processedFile:recorded:)``,
+    ///   or the file system error from saving the ledger.
+    private func record(
+        _ processedFile: URL,
+        replacing original: OriginalWallpaper,
+        on display: DisplayID,
+        updatingBookmark: Bool
+    ) throws {
         var updated = entries
         if let index = updated.firstIndex(where: { $0.processedFile.isSameFile(as: processedFile) }) {
             let recorded = updated[index].original
             guard recorded.url.isSameFile(as: original.url), recorded.options == original.options else {
                 throw WallpaperServiceError.conflictingOriginal(processedFile: processedFile, recorded: recorded.url)
             }
-            if let bookmark = original.bookmark {
+            if updatingBookmark, let bookmark = original.bookmark {
                 updated[index].original.bookmark = bookmark
             }
             updated[index].displays.insert(display)

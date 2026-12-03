@@ -177,6 +177,39 @@ struct WallpaperChangerTests {
         #expect(ledgerOnDisk.map(\.original.bookmark) == [Data("new".utf8)])
     }
 
+    @Test("Re-applying over a processed file keeps the bookmark recorded for the new file")
+    func reapplyKeepsBookmark() throws {
+        let taller = try folder.processed("Dunes-black-taller.heic")
+        let image = DesktopImage(url: dunes, options: fill)
+        desktop.attach(builtIn, spaces: [image, image])
+        let changer = makeChanger(desktop, folder)
+        try changer.apply(baked, to: builtIn, originalBookmark: Data("old".utf8))
+        desktop.switchSpace(of: builtIn, to: 1)
+        try changer.apply(taller, to: builtIn, originalBookmark: Data("new".utf8))
+        desktop.switchSpace(of: builtIn, to: 0)
+
+        // Space 0 shows `baked`, whose entry holds the old bookmark. The
+        // caller's bookmark is ignored there, and the old one is not copied
+        // over the newer one recorded for `taller`.
+        try changer.apply(taller, to: builtIn, originalBookmark: Data("ignored".utf8))
+
+        #expect(ledgerOnDisk.map(\.original.bookmark) == [Data("old".utf8), Data("new".utf8)])
+        #expect(desktop.shown(on: builtIn)?.url == taller)
+    }
+
+    @Test("Restoring keeps the options the user chose while the processed file showed")
+    func restoreKeepsShownOptions() throws {
+        desktop.attach(builtIn, showing: dunes, options: fill)
+        let changer = makeChanger(desktop, folder)
+        try changer.apply(baked, to: builtIn)
+        desktop.userChooses(baked, options: fit, on: builtIn)
+
+        let outcome = try changer.restore(builtIn)
+
+        #expect(outcome == .restored(OriginalWallpaper(url: dunes, options: fill)))
+        #expect(desktop.shown(on: builtIn) == DesktopImage(url: dunes, options: fit))
+    }
+
     @Test("A processed file recorded for other options is not applied on another Space")
     func conflictingOptions() throws {
         desktop.attach(

@@ -51,9 +51,9 @@ public struct LedgerEntry: Codable, Sendable, Equatable {
 
 /// Why the ledger from an earlier run could not be used.
 public enum LedgerProblem: Sendable, Equatable {
-    /// The ledger could not be read. It was moved to `movedTo`, unchanged,
-    /// and a new ledger started. Processed files it recorded can no longer
-    /// be restored automatically.
+    /// The ledger's bytes were read but do not decode as a ledger. They were
+    /// moved to `movedTo`, unchanged, and a new ledger started. Processed
+    /// files it recorded can no longer be restored automatically.
     case setAside(movedTo: URL, reason: String)
     /// The ledger could not be read (a file system error), was written by a
     /// newer version of the app, or could not be moved aside. It is left in
@@ -72,6 +72,11 @@ struct LedgerStore {
     /// The ledger file.
     let url: URL
 
+    /// The version written into every ledger.
+    ///
+    /// Bump it with any change to what is encoded (``LedgerEntry``,
+    /// ``OriginalWallpaper``, `WallpaperOptions`, `RGBColor`, `DisplayID`),
+    /// so an older app leaves a newer ledger alone instead of misreading it.
     private static let formatVersion = 1
 
     private struct Contents: Codable {
@@ -115,10 +120,38 @@ struct LedgerStore {
         }
     }
 
+    /// Whether an earlier ledger may have recorded files this one does not
+    /// know: ``load()`` set one aside, or ``markLost()`` was called, now or
+    /// in an earlier run.
+    func mayHaveLostEntries() -> Bool {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
+        return names.contains { $0.hasPrefix(setAsidePrefix) || $0 == lostMarkerName }
+    }
+
+    /// Leaves a lasting note that the ledger went missing while processed
+    /// files existed.
+    ///
+    /// - Throws: The file system error.
+    func markLost() throws {
+        let folder = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: lostMarkerName))
+    }
+
+    /// The name of the note left by ``markLost()``.
+    private var lostMarkerName: String {
+        "\(url.deletingPathExtension().lastPathComponent)-lost"
+    }
+
+    /// The start of the name of a set-aside ledger.
+    private var setAsidePrefix: String {
+        "\(url.deletingPathExtension().lastPathComponent)-unreadable-"
+    }
+
     /// Moves an undecodable ledger to a unique name next to it.
     private func setAside(reason: String) -> (entries: [LedgerEntry], problem: LedgerProblem?) {
         let aside = url.deletingLastPathComponent()
-            .appending(path: "\(url.deletingPathExtension().lastPathComponent)-unreadable-\(UUID().uuidString).json")
+            .appending(path: "\(setAsidePrefix)\(UUID().uuidString).json")
         do {
             try FileManager.default.moveItem(at: url, to: aside)
             return ([], .setAside(movedTo: aside, reason: reason))
