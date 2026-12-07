@@ -58,7 +58,11 @@ enum WallpaperDecision: Equatable {
         guard let original = current.original else {
             return overlayOnly(current.image.url.map(OverlayOnlyReason.unknownOriginal) ?? .systemWallpaper)
         }
-        if !isFillScreen(current.image.options) {
+        // No reported options say nothing about the placement; read as
+        // the defaults they would mean Fit to Screen. The recorded one
+        // stands, as in the restore.
+        let shown = current.image.options.isEmpty ? original.options : current.image.options
+        if !isFillScreen(shown) {
             // The user picked another placement while the baked file
             // showed: the restore keeps it.
             return .overlayOnly(.notFillScreen)

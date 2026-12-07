@@ -67,12 +67,17 @@ struct StatusTextTests {
         #expect(text.level == level)
     }
 
-    @Test("A file the app may not read asks the user to choose that file, starting in its folder")
+    @Test("A file the app may not read asks the user to choose that file, in its folder, and warns about rotations")
     func asksForFile() throws {
         let text = try #require(Self.text(for: .overlayOnly(.needsFileAccess(Self.dunes))).displays.first)
 
         #expect(text.requestedFile == Self.dunes)
         #expect(text.needsAttention)
+        // macOS does not say whether the picture rotates from a folder;
+        // baking it ends the rotation, and only this picture comes back.
+        let explanation = String(localized: text.explanation)
+        #expect(explanation.contains("replaces that rotation"))
+        #expect(explanation.contains("brings back only this picture"))
         for state in Self.allStates where state != .overlayOnly(.needsFileAccess(Self.dunes)) {
             #expect(Self.text(for: state).displays.first?.requestedFile == nil)
         }
@@ -205,24 +210,6 @@ struct StatusTextTests {
         #expect(!none.needsAttention)
     }
 
-    @Test("The legibility hint shows only for dark text over a display with the overlay only")
-    func legibilityHint() {
-        let overlayOnly = [DisplayStatus(displayID: "a", hasCameraHousing: true, state: .overlayOnly(.video))]
-        let baked = [DisplayStatus(displayID: "a", hasCameraHousing: true, state: .baked)]
-
-        let dark = StatusText(
-            status: CoordinatorStatus(displays: overlayOnly, menuBarText: .dark), preferences: Preferences())
-        let light = StatusText(
-            status: CoordinatorStatus(displays: overlayOnly, menuBarText: .light), preferences: Preferences())
-        let darkButBaked = StatusText(
-            status: CoordinatorStatus(displays: baked, menuBarText: .dark), preferences: Preferences())
-
-        #expect(dark.legibilityHint.map { String(localized: $0) }?.hasPrefix("The menu bar text is dark") == true)
-        #expect(dark.needsAttention)
-        #expect(light.legibilityHint == nil)
-        #expect(darkButBaked.legibilityHint == nil)
-    }
-
     @Test("A display needs attention when something failed or the user can fix it", arguments: allStates)
     func attention(state: DisplayState) {
         // No default case: a new state or reason fails to compile here until
@@ -264,12 +251,12 @@ struct StatusTextTests {
         ]
         var resources = [DisplayText.fallbackName(1), DisplayText.numberedName("Display", 1)]
         for (issue, chosen) in rounds {
-            let text = StatusText(
-                status: CoordinatorStatus(displays: displays, ledgerIssue: issue, menuBarText: .dark),
-                preferences: preferences
-            ) { _ in chosen }
+            let status = CoordinatorStatus(
+                displays: displays, ledgerIssue: issue, menuBarText: .dark,
+                accessibilityDisplayOptions: AccessibilityDisplayOptions(reduceTransparency: true))
+            let text = StatusText(status: status, preferences: preferences) { _ in chosen }
             resources += text.ledgerProblem.map { [$0.message] } ?? []
-            resources += text.legibilityHint.map { [$0] } ?? []
+            resources += [text.legibilityHint, text.accessibilityHint].compactMap { $0 }
             for display in text.displays {
                 resources += [display.summary, display.menuTitle, display.explanation]
                 resources += [display.restoreProblem?.message, display.chosenFile].compactMap { $0 }
@@ -285,6 +272,50 @@ struct StatusTextTests {
         #expect(resources.allSatisfy { Self.isInThisModule($0) })
     }
 
+}
+
+// MARK: - Hints
+
+extension StatusTextTests {
+    @Test("The legibility hint shows only for dark text over a display with the overlay only")
+    func legibilityHint() {
+        let overlayOnly = [DisplayStatus(displayID: "a", hasCameraHousing: true, state: .overlayOnly(.video))]
+        let baked = [DisplayStatus(displayID: "a", hasCameraHousing: true, state: .baked)]
+
+        let dark = StatusText(
+            status: CoordinatorStatus(displays: overlayOnly, menuBarText: .dark), preferences: Preferences())
+        let light = StatusText(
+            status: CoordinatorStatus(displays: overlayOnly, menuBarText: .light), preferences: Preferences())
+        let darkButBaked = StatusText(
+            status: CoordinatorStatus(displays: baked, menuBarText: .dark), preferences: Preferences())
+
+        #expect(dark.legibilityHint.map { String(localized: $0) }?.hasPrefix("The menu bar text is dark") == true)
+        #expect(dark.needsAttention)
+        #expect(light.legibilityHint == nil)
+        #expect(darkButBaked.legibilityHint == nil)
+    }
+
+    @Test("The accessibility hint shows while Reduce Transparency or Increase Contrast is on and the effect is")
+    func accessibilityHint() {
+        let active = [DisplayStatus(displayID: "a", hasCameraHousing: true, state: .baked)]
+        let inactive = [DisplayStatus(displayID: "a", hasCameraHousing: true, state: .inactive(.effectDisabled))]
+        func text(_ displays: [DisplayStatus], _ options: AccessibilityDisplayOptions) -> StatusText {
+            StatusText(
+                status: CoordinatorStatus(displays: displays, accessibilityDisplayOptions: options),
+                preferences: Preferences()
+            )
+        }
+
+        let contrast = text(active, AccessibilityDisplayOptions(increaseContrast: true))
+
+        // Worded as a possibility: it has not been checked on a screen.
+        #expect(contrast.accessibilityHint.map { String(localized: $0) }?.contains("may not look fully black") == true)
+        #expect(!contrast.needsAttention)  // a note; people may need these settings
+        #expect(text(active, AccessibilityDisplayOptions(reduceTransparency: true)).accessibilityHint != nil)
+        #expect(text(active, AccessibilityDisplayOptions()).accessibilityHint == nil)
+        let both = AccessibilityDisplayOptions(reduceTransparency: true, increaseContrast: true)
+        #expect(text(inactive, both).accessibilityHint == nil)
+    }
 }
 
 // MARK: - Helpers

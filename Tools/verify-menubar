@@ -2,8 +2,8 @@
 # Screenshot check of the menu bar. Captures the top of each display with a
 # camera housing (`screencapture -x -R`) and checks with pixels that the
 # menu bar strip is #000000 apart from menu titles, status items and the
-# island, that the corner fillets below it are dark, and that the menu text
-# is light and legible. Prints PASS or FAIL.
+# island, that the corner fillets below it are dark next to the screen
+# corners, and that the menu text is light and legible. Prints PASS or FAIL.
 #
 #   verify-menubar [--all] [--fillet-radius PT] [--menu-bar-height PT] [--out DIR]
 #   verify-menubar --image PNG --menu-bar-height PT [--scale N] [--island MIN-MAX]

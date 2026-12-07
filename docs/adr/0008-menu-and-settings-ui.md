@@ -124,6 +124,9 @@ Status: Accepted (2026-12-03)
   a real screen (`docs/TESTING.md`, Phase 4).
 - Changing the corner radius one step at a time can start a bake per
   step, if the user pauses longer than the coordinator's coalescing.
+  Amended 2026-12-03: shape changes now wait 1 to 2 seconds after the
+  last step (ADR 0007, decision 2), so only a longer pause bakes an
+  intermediate value.
 - The catalog check relies on Xcode's intermediate build paths
   (`Intermediates.noindex/<target>.build/...`). A new Xcode that moves
   them makes `make build` fail with "no extracted strings", not pass.

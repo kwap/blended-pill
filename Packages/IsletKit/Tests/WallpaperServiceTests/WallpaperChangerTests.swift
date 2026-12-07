@@ -197,17 +197,21 @@ struct WallpaperChangerTests {
         #expect(desktop.shown(on: builtIn)?.url == taller)
     }
 
-    @Test("Restoring keeps the options the user chose while the processed file showed")
-    func restoreKeepsShownOptions() throws {
+    // The second case: desktopImageOptions(for:) returned nil or an empty
+    // dictionary, which must not turn Fill Screen into Fit to Screen.
+    @Test(
+        "Restoring keeps the options chosen while the processed file showed; with none reported, the recorded ones",
+        arguments: [(fit, fit), (WallpaperOptions(), fill)])
+    func restoreKeepsShownOptions(shown: WallpaperOptions, restored: WallpaperOptions) throws {
         desktop.attach(builtIn, showing: dunes, options: fill)
         let changer = makeChanger(desktop, folder)
         try changer.apply(baked, to: builtIn)
-        desktop.userChooses(baked, options: fit, on: builtIn)
+        desktop.userChooses(baked, options: shown, on: builtIn)
 
         let outcome = try changer.restore(builtIn)
 
         #expect(outcome == .restored(OriginalWallpaper(url: dunes, options: fill)))
-        #expect(desktop.shown(on: builtIn) == DesktopImage(url: dunes, options: fit))
+        #expect(desktop.shown(on: builtIn) == DesktopImage(url: dunes, options: restored))
     }
 
     @Test("A processed file recorded for other options is not applied on another Space")

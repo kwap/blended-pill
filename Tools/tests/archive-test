@@ -1,0 +1,172 @@
+#!/bin/bash
+# Self-test for Tools/archive. Run by `make test`.
+#
+# - Missing or bad credentials stop the archive targets before anything is
+#   built. A stub xcodebuild on PATH makes any build attempt fail the case.
+# - The checks of a signed app, on small fixture bundles signed ad hoc
+#   ("-"): signature, hardened runtime, identity, entitlements (no
+#   get-task-allow, nothing missing or extra), private API.
+#
+# Signs with "-" only: no certificate, no keychain, no network.
+set -euo pipefail
+
+tool="$(cd "$(dirname "$0")/.." && pwd)/archive"
+work=$(mktemp -d "${TMPDIR:-/tmp}/archive-test.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+failures=0
+cases=0
+
+# expect STATUS NEEDLE COMMAND...: runs the command, compares the exit
+# status and requires NEEDLE in its combined output.
+expect() {
+    local want=$1 needle=$2 status=0 output
+    shift 2
+    cases=$((cases + 1))
+    output=$("$@" 2>&1) || status=$?
+    if [[ $status -ne $want || $output != *"$needle"* ]]; then
+        failures=$((failures + 1))
+        echo "FAIL: $* -> exit $status, wanted $want and \"$needle\"" >&2
+        echo "$output" | sed 's/^/    /' >&2
+    fi
+}
+
+# Credentials --------------------------------------------------------------
+
+mkdir -p "$work/bin"
+printf '#!/bin/bash\necho "xcodebuild must not run in this case" >&2\nexit 99\n' > "$work/bin/xcodebuild"
+chmod +x "$work/bin/xcodebuild"
+stubbed=(env "PATH=$work/bin:$PATH")
+
+expect 2 "no Team ID" "${stubbed[@]}" TEAM_ID= NOTARY_PROFILE=p DRY_RUN= "$tool" mas
+expect 2 "make archive-mas TEAM_ID=" "${stubbed[@]}" TEAM_ID= DRY_RUN= "$tool" mas
+expect 2 "no Team ID" "${stubbed[@]}" TEAM_ID= NOTARY_PROFILE=p DRY_RUN= "$tool" direct
+expect 2 "is not a Team ID" "${stubbed[@]}" TEAM_ID=abc DRY_RUN= "$tool" mas
+expect 2 "is not a Team ID" "${stubbed[@]}" "TEAM_ID=ABCDE 12345" DRY_RUN= "$tool" mas
+expect 2 "no NOTARY_PROFILE" "${stubbed[@]}" TEAM_ID=ABCDE12345 NOTARY_PROFILE= DRY_RUN= "$tool" direct
+expect 2 "xcrun notarytool store-credentials" "${stubbed[@]}" TEAM_ID=ABCDE12345 NOTARY_PROFILE= DRY_RUN= "$tool" direct
+expect 2 "DRY_RUN must be 1 or empty" "${stubbed[@]}" DRY_RUN=maybe "$tool" mas
+expect 64 "usage" "$tool"
+expect 64 "usage" "$tool" upload
+expect 64 "usage" "$tool" mas extra
+
+# Output -------------------------------------------------------------------
+
+# A copy of the script in a scratch checkout, so nothing is written to the
+# repository. A real run archives into dist/, which `make clean` keeps; a
+# dry run into build/, which it deletes. The stub stops at the archive step.
+fake_root="$work/checkout"
+mkdir -p "$fake_root/Tools" "$fake_root/Config" "$fake_root/BlendedPill.xcodeproj"
+cp "$tool" "$fake_root/Tools/archive"
+echo "PRODUCT_NAME = Demo" > "$fake_root/Config/Identity.xcconfig"
+expect 1 "into dist/mas/" "${stubbed[@]}" TEAM_ID=ABCDE12345 DRY_RUN= "$fake_root/Tools/archive" mas
+expect 1 "into build/archive/dry-run/direct/" "${stubbed[@]}" DRY_RUN=1 "$fake_root/Tools/archive" direct
+cases=$((cases + 1))
+if make -s -n -C "$(dirname "$tool")/.." clean | grep -q dist; then
+    failures=$((failures + 1))
+    echo "FAIL: make clean deletes dist/" >&2
+fi
+
+# App checks ---------------------------------------------------------------
+
+xcrun clang -w -o "$work/plain" -x c - <<<'int main(void) { return 0; }'
+xcrun clang -w -o "$work/uses-dlopen" -x c - <<<'#include <dlfcn.h>
+int main(void) { return dlopen("x", 0) != 0; }'
+
+# entitlements NAME KEY=true|false...: an entitlements plist. PlistBuddy,
+# because plutil key paths split keys at dots.
+entitlements() {
+    local file="$work/$1.entitlements" pair
+    shift
+    plutil -create xml1 "$file"
+    for pair in "$@"; do
+        /usr/libexec/PlistBuddy -c "Add :${pair%%=*} bool ${pair#*=}" "$file"
+    done
+}
+
+sandbox=com.apple.security.app-sandbox
+user_selected=com.apple.security.files.user-selected.read-only
+entitlements expected "$sandbox=true" "$user_selected=true"
+entitlements debuggable "$sandbox=true" "$user_selected=true" com.apple.security.get-task-allow=true
+entitlements network "$sandbox=true" "$user_selected=true" com.apple.security.network.client=true
+entitlements missing "$sandbox=true"
+entitlements unsandboxed "$sandbox=false" "$user_selected=true"
+expected="$work/expected.entitlements"
+
+# make_app NAME BINARY [codesign options...]: a signed fixture bundle.
+make_app() {
+    local app="$work/$1.app"
+    mkdir -p "$app/Contents/MacOS"
+    plutil -create xml1 "$app/Contents/Info.plist"
+    plutil -replace CFBundleExecutable -string Demo "$app/Contents/Info.plist"
+    plutil -replace CFBundleIdentifier -string io.example.demo "$app/Contents/Info.plist"
+    cp "$work/$2" "$app/Contents/MacOS/Demo"
+    shift 2
+    if (($# > 0)); then
+        codesign --force --sign - "$@" "$app" 2>/dev/null
+    fi
+}
+
+check() {  # check APP [check-app options...]
+    local app="$work/$1.app"
+    shift
+    "$tool" check-app --entitlements "$expected" "$@" "$app"
+}
+
+make_app good plain --options runtime --entitlements "$work/expected.entitlements"
+expect 0 "checks passed" check good
+
+make_app debuggable plain --options runtime --entitlements "$work/debuggable.entitlements"
+expect 1 "carries com.apple.security.get-task-allow" check debuggable
+
+make_app network plain --options runtime --entitlements "$work/network.entitlements"
+expect 1 "has the entitlement com.apple.security.network.client" check network
+
+make_app missing plain --options runtime --entitlements "$work/missing.entitlements"
+expect 1 "misses the entitlement $user_selected" check missing
+
+make_app unsandboxed plain --options runtime --entitlements "$work/unsandboxed.entitlements"
+expect 1 "entitlement $sandbox is false, expected true" check unsandboxed
+
+make_app no-entitlements plain --options runtime
+expect 1 "no entitlements, so the App Sandbox is off" check no-entitlements
+
+make_app no-runtime plain --entitlements "$work/expected.entitlements"
+expect 1 "hardened runtime is off" check no-runtime
+
+# The linker signs arm64 executables ad hoc; remove that too.
+make_app unsigned plain
+codesign --remove-signature "$work/unsigned.app/Contents/MacOS/Demo"
+expect 1 "it is not signed" check unsigned
+
+make_app tampered plain --options runtime --entitlements "$work/expected.entitlements"
+printf 'changed' >> "$work/tampered.app/Contents/MacOS/Demo"
+expect 1 "signature does not verify" check tampered
+
+make_app private-api uses-dlopen --options runtime --entitlements "$work/expected.entitlements"
+expect 1 "imports _dlopen" check private-api
+
+# An ad-hoc signature is not a distribution signature.
+expect 1 "not a Developer ID Application certificate" check good --expect developer-id --team ABCDE12345
+expect 1 "no secure timestamp" check good --expect developer-id --team ABCDE12345
+expect 1 "its team is not set, expected ABCDE12345" check good --expect developer-id --team ABCDE12345
+expect 1 "not an Apple Distribution certificate" check good --expect app-store --team ABCDE12345
+expect 1 "no embedded provisioning profile" check good --expect app-store --team ABCDE12345
+expect 1 "application identifier is missing, expected ABCDE12345.io.example.demo" \
+    check good --expect app-store --team ABCDE12345
+
+# Problems are all reported, not only the first.
+make_app many plain --entitlements "$work/debuggable.entitlements"
+expect 1 "2 problem(s)" check many
+
+expect 66 "no such app" "$tool" check-app "$work/absent.app"
+expect 64 "usage" "$tool" check-app
+expect 64 "usage" "$tool" check-app --expect developer-id "$work/good.app"
+expect 64 "usage" "$tool" check-app --expect notarized "$work/good.app"
+expect 64 "usage" "$tool" check-app --team
+
+if ((failures > 0)); then
+    echo "archive-test: $failures of $cases cases failed" >&2
+    exit 1
+fi
+echo "archive-test: $cases cases passed"

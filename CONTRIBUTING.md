@@ -44,6 +44,11 @@ bundle ID, team and version live only in `Config/Identity.xcconfig`.
 | `make build` | Builds the app, fails on any warning or an out-of-date String Catalog, scans the binary for private API |
 | `make verify` | Screenshot check of the menu bar (needs an unlocked screen and Screen Recording permission for the terminal) |
 | `make strings` | Updates the String Catalogs from the strings the last build found in the code |
+| `make coverage` | IsletKit line coverage; keep it at 80 % or more |
+| `make archive-direct DRY_RUN=1` | Release archive with the distribution checks and an unsigned DMG, without an Apple account |
+
+Manual tests that need a person at the Mac are in
+[docs/TESTING.md](docs/TESTING.md).
 
 User-facing text belongs in a String Catalog (English only for now):
 `Text("...")` and `String(localized:)` in the app, and

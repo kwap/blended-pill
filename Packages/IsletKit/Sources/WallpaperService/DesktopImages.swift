@@ -79,6 +79,16 @@ public struct WallpaperOptions: Codable, Sendable, Equatable {
         self.allowClipping = allowClipping
         self.fillColor = fillColor
     }
+
+    /// Whether the system reported none of the keys.
+    ///
+    /// `desktopImageOptions(for:)` may return `nil` or an empty dictionary.
+    /// That says nothing about the placement, so do not read it as the
+    /// defaults, which mean Fit to Screen: use recorded options instead
+    /// when there are any.
+    public var isEmpty: Bool {
+        imageScaling == nil && allowClipping == nil && fillColor == nil
+    }
 }
 
 // swiftlint:enable discouraged_optional_boolean

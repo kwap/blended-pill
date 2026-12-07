@@ -1,0 +1,465 @@
+#!/bin/bash
+# Builds the distribution copies of the app and checks them. `make
+# archive-mas` and `make archive-direct` run it. See
+# docs/adr/0005-sandbox-signing-privacy.md.
+#
+#   archive mas      Mac App Store: Release archive, export for App Store
+#                    Connect (a signed .pkg), checks. Uploading is left to
+#                    you (Xcode Organizer or Transporter).
+#   archive direct   Developer ID: Release archive, signed export, checks,
+#                    DMG, notarization, stapling, Gatekeeper check. The
+#                    DMG is signed by the SHA-1 of the certificate that
+#                    signed the app, so that Developer ID Application
+#                    certificate with its private key must be in this
+#                    Mac's keychain (only the Account Holder can make one).
+#   archive check-app [--expect adhoc|app-store|developer-id] [--team ID]
+#                    [--entitlements FILE] APP
+#                    Only the checks of a signed app (default: adhoc).
+#
+# Environment:
+#   TEAM_ID          Apple Developer Team ID (10 capital letters and
+#                    digits). `make` passes DEVELOPMENT_TEAM from
+#                    Config/Identity.xcconfig unless TEAM_ID is set.
+#   NOTARY_PROFILE   Name of the notarytool keychain profile (direct only),
+#                    stored once with `xcrun notarytool store-credentials`.
+#   DRY_RUN=1        Ad-hoc signed archive with the same checks, plus an
+#                    unsigned DMG for direct, in build/archive/dry-run/.
+#                    Needs no team, certificate or profile; nothing is
+#                    signed for distribution, notarized or uploaded.
+#
+# The checks: the signature verifies (deep, strict), the hardened runtime is
+# on, the signing identity and team are the expected ones, the entitlements
+# are exactly those in Config/BlendedPill.entitlements with no
+# com.apple.security.get-task-allow, and Tools/check-private-api passes.
+#
+# Real runs use Xcode's automatic signing (-allowProvisioningUpdates), so
+# the team's account must be signed in under Xcode › Settings › Accounts.
+# This script never reads the keychain itself. Their output goes to
+# dist/<mas|direct>/<time>/ and is never overwritten. dist/ is ignored by
+# git, and `make clean` leaves it alone: the archives hold the debug
+# symbols for crash reports.
+#
+# Exit status: 0 done, 1 a step or check failed, 2 missing or bad
+# credentials or setup, 64 usage, 66 no such app.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+readonly root
+readonly project=BlendedPill.xcodeproj scheme=BlendedPill
+readonly identity_file="$root/Config/Identity.xcconfig"
+readonly default_entitlements="$root/Config/BlendedPill.entitlements"
+readonly get_task_allow=com.apple.security.get-task-allow
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/archive.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+
+prefix=archive
+problems=0
+
+say() { echo "$prefix: $*"; }
+fail() { echo "$prefix: $*" >&2; exit 1; }
+setup_error() { echo "$prefix: $*" >&2; exit 2; }
+problem() { echo "$prefix: $*" >&2; problems=$((problems + 1)); }
+
+usage() {
+    cat >&2 <<'EOF'
+usage: archive mas | direct
+       archive check-app [--expect adhoc|app-store|developer-id] [--team ID] [--entitlements FILE] APP
+Environment: TEAM_ID, NOTARY_PROFILE (direct), DRY_RUN=1. See the comment at the top of Tools/archive.
+EOF
+    exit 64
+}
+
+# plist_value FILE KEY prints the value; fails when the key is missing.
+# PlistBuddy, because plutil key paths split keys at dots.
+plist_value() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; }
+plist_has() { plist_value "$1" "$2" >/dev/null; }
+# plist_keys FILE prints the top-level keys of a dictionary.
+plist_keys() { plutil -p "$1" | sed -n 's/^  "\([^"]*\)" => .*/\1/p'; }
+
+identity_value() {
+    sed -n "s/^$1[[:space:]]*=[[:space:]]*//p" "$identity_file" | sed 's/[[:space:]]*$//' | head -n 1
+}
+
+# check_app APP EXPECT TEAM ENTITLEMENTS: reports every problem, then fails
+# if there was one. EXPECT is adhoc, app-store or developer-id; TEAM is
+# ignored for adhoc.
+check_app() {
+    local app=$1 expect=$2 team=$3 expected=$4
+    local details authority entitlements key want have bundle_id
+    problems=0
+    [[ -f $app/Contents/Info.plist ]] || fail "no app bundle at $app"
+    [[ -f $expected ]] || setup_error "no entitlements file at $expected"
+    say "checking ${app#"$root"/} ($expect)"
+
+    if ! details=$(codesign --display --verbose=4 "$app" 2>&1); then
+        problem "it is not signed: $details"
+        fail "$problems problem(s)"
+    fi
+    if ! have=$(codesign --verify --deep --strict "$app" 2>&1); then
+        problem "the signature does not verify: $have"
+    fi
+    if ! grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' <<<"$details"; then
+        problem "the hardened runtime is off; notarization requires it"
+    fi
+
+    authority=$(sed -n 's/^Authority=//p' <<<"$details" | head -n 1)
+    case $expect in
+        adhoc)
+            grep -qx 'Signature=adhoc' <<<"$details" || problem "it is not ad-hoc signed (${authority:-no authority})"
+            ;;
+        developer-id)
+            [[ $authority == "Developer ID Application: "* ]] ||
+                problem "it is signed by \"${authority:-ad-hoc}\", not a Developer ID Application certificate"
+            grep -q '^Timestamp=' <<<"$details" || problem "it has no secure timestamp; notarization requires one"
+            ;;
+        app-store)
+            [[ $authority == "Apple Distribution: "* || $authority == "3rd Party Mac Developer Application: "* ]] ||
+                problem "it is signed by \"${authority:-ad-hoc}\", not an Apple Distribution certificate"
+            [[ -f $app/Contents/embedded.provisionprofile ]] ||
+                problem "it has no embedded provisioning profile; the Mac App Store requires one"
+            ;;
+    esac
+    if [[ $expect != adhoc ]]; then
+        have=$(sed -n 's/^TeamIdentifier=//p' <<<"$details")
+        [[ $have == "$team" ]] || problem "its team is ${have:-not set}, expected $team"
+    fi
+
+    entitlements="$scratch/entitlements.plist"
+    codesign --display --entitlements - --xml "$app" > "$entitlements" 2>/dev/null || true
+    if [[ ! -s $entitlements ]]; then
+        problem "it has no entitlements, so the App Sandbox is off"
+    else
+        if plist_has "$entitlements" "$get_task_allow"; then
+            problem "it carries $get_task_allow, which notarization and App Review reject"
+        fi
+        for key in $(plist_keys "$expected"); do
+            want=$(plist_value "$expected" "$key")
+            if ! have=$(plist_value "$entitlements" "$key"); then
+                problem "it misses the entitlement $key"
+            elif [[ $have != "$want" ]]; then
+                problem "its entitlement $key is $have, expected $want"
+            fi
+        done
+        for key in $(plist_keys "$entitlements"); do
+            [[ $key == com.apple.security.* && $key != "$get_task_allow" ]] || continue
+            plist_has "$expected" "$key" ||
+                problem "it has the entitlement $key, which ${expected#"$root"/} does not list (see ADR 0005)"
+        done
+        if [[ $expect == app-store ]]; then
+            bundle_id=$(plist_value "$app/Contents/Info.plist" CFBundleIdentifier || true)
+            have=$(plist_value "$entitlements" com.apple.application-identifier || true)
+            [[ $have == "$team.$bundle_id" ]] ||
+                problem "its application identifier is ${have:-missing}, expected $team.$bundle_id"
+        fi
+    fi
+
+    # The binary that ships gets the same private API scan as `make build`.
+    "$root/Tools/check-private-api" --binary "$app" >&2 || problems=$((problems + 1))
+
+    ((problems == 0)) || fail "$problems problem(s) in $app"
+    say "checks passed: signature, hardened runtime, identity, entitlements, private API"
+}
+
+check_app_command() {
+    local expect=adhoc team="" entitlements=$default_entitlements app=""
+    while (($# > 0)); do
+        case $1 in
+            --expect | --team | --entitlements)
+                (($# >= 2)) || usage
+                case $1 in
+                    --expect) expect=$2 ;;
+                    --team) team=$2 ;;
+                    --entitlements) entitlements=$2 ;;
+                esac
+                shift 2
+                ;;
+            -*) usage ;;
+            *)
+                [[ -z $app ]] || usage
+                app=$1
+                shift
+                ;;
+        esac
+    done
+    [[ -n $app ]] || usage
+    case $expect in adhoc | app-store | developer-id) ;; *) usage ;; esac
+    [[ $expect == adhoc || $team =~ ^[A-Z0-9]{10}$ ]] || usage
+    [[ -e $app ]] || { echo "$prefix: no such app: $app" >&2; exit 66; }
+    check_app "$app" "$expect" "$team" "$entitlements"
+}
+
+require_team() {
+    if [[ -z ${TEAM_ID:-} ]]; then
+        cat >&2 <<EOF
+$prefix: no Team ID. Put your Apple Developer Team ID into DEVELOPMENT_TEAM
+  in Config/Identity.xcconfig, or pass it for one run:
+      make $prefix TEAM_ID=<Team ID>
+  The Team ID (10 capital letters and digits) is under Membership details
+  at https://developer.apple.com/account. To check the build without
+  signing anything:
+      make $prefix DRY_RUN=1
+EOF
+        exit 2
+    fi
+    [[ $TEAM_ID =~ ^[A-Z0-9]{10}$ ]] ||
+        setup_error "TEAM_ID \"$TEAM_ID\" is not a Team ID (10 capital letters and digits)"
+}
+
+require_notary_profile() {
+    if [[ -z ${NOTARY_PROFILE:-} ]]; then
+        cat >&2 <<EOF
+$prefix: no NOTARY_PROFILE. Store your notarization credentials in the
+  keychain once (it asks for an app-specific password, made at
+  https://account.apple.com):
+      xcrun notarytool store-credentials <profile name> --apple-id <Apple ID> --team-id $TEAM_ID
+  then run:
+      make $prefix NOTARY_PROFILE=<profile name>
+  To check the build without signing or notarizing anything:
+      make $prefix DRY_RUN=1
+EOF
+        exit 2
+    fi
+}
+
+signing_hint() {
+    cat >&2 <<'EOF'
+  If this is about signing:
+  - Sign in to the team's account in Xcode › Settings › Accounts. Automatic
+    signing then creates the certificates and profiles it needs.
+  - Only the team's Account Holder can create Developer ID certificates.
+EOF
+}
+
+# show_errors LOG: the error lines of an xcodebuild log, or its end.
+show_errors() {
+    grep -E '(^|: )error: ' "$1" >&2 || tail -n 40 "$1" >&2
+}
+
+build_archive() {
+    local log="$out/archive.log"
+    say "archiving (Release) into ${archive#"$root"/}; log in ${log#"$root"/}"
+    # CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO keeps Xcode from adding
+    # com.apple.security.get-task-allow, which it adds to ad-hoc and
+    # development signatures (ADR 0005).
+    if ! xcodebuild -project "$project" -scheme "$scheme" -configuration Release \
+        -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData \
+        -archivePath "$archive" ${xcode_options[@]+"${xcode_options[@]}"} \
+        archive CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO "$@" > "$log" 2>&1; then
+        show_errors "$log"
+        ((dry_run)) || signing_hint
+        fail "archiving failed"
+    fi
+}
+
+# export_archive METHOD: re-signs the archived app for distribution.
+export_archive() {
+    local options="$out/ExportOptions.plist" log="$out/export.log"
+    cat > "$options" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>$1</string>
+	<key>teamID</key>
+	<string>$TEAM_ID</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>destination</key>
+	<string>export</string>
+</dict>
+</plist>
+EOF
+    say "exporting for $1; log in ${log#"$root"/}"
+    if ! xcodebuild -exportArchive -archivePath "$archive" -exportPath "$out/export" \
+        -exportOptionsPlist "$options" -allowProvisioningUpdates > "$log" 2>&1; then
+        show_errors "$log"
+        signing_hint
+        fail "export failed"
+    fi
+}
+
+# make_dmg APP: a compressed disk image with the app and a link to
+# /Applications. Sets dmg.
+make_dmg() {
+    local app=$1 version staging="$out/dmg-root"
+    version=$(plist_value "$app/Contents/Info.plist" CFBundleShortVersionString) ||
+        fail "no version in $app"
+    dmg="$out/${app_name// /-}-$version.dmg"
+    say "making ${dmg#"$root"/}"
+    mkdir -p "$staging"
+    ditto "$app" "$staging/$app_name.app"
+    ln -s /Applications "$staging/Applications"
+    # macOS 27 deprecates `hdiutil create` in favor of this.
+    if ! diskutil image create from --format UDZO --volumeName "$app_name" "$staging" "$dmg" \
+        > "$out/disk-image.log" 2>&1; then
+        cat "$out/disk-image.log" >&2
+        fail "making the disk image failed"
+    fi
+    rm -rf "$staging"
+    hdiutil verify "$dmg" >> "$out/disk-image.log" 2>&1 || fail "the disk image does not verify"
+}
+
+notarize() {
+    local file=$1 result="$out/notarytool.json" status=0 id
+    say "submitting ${file#"$root"/} for notarization (profile $NOTARY_PROFILE); this takes a few minutes"
+    xcrun notarytool submit "$file" --keychain-profile "$NOTARY_PROFILE" --wait \
+        --output-format json > "$result" 2> "$out/notarytool.log" || status=$?
+    id=$(sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' "$result" | head -n 1)
+    if ! grep -Eq '"status" *: *"Accepted"' "$result"; then
+        cat "$out/notarytool.log" "$result" >&2
+        if [[ -n $id ]]; then
+            echo "  The notary log says why: xcrun notarytool log $id --keychain-profile \"$NOTARY_PROFILE\"" >&2
+        else
+            echo "  Is the keychain profile \"$NOTARY_PROFILE\" stored? See xcrun notarytool store-credentials --help." >&2
+        fi
+        fail "notarization failed (notarytool exit status $status)"
+    fi
+    say "notarized (submission $id)"
+}
+
+# leaf_certificate_sha1 APP: the SHA-1 of the certificate that signed APP,
+# in capitals, which codesign --sign takes as an identity. A name such as
+# "Developer ID Application: …" can match two certificates (an old and a
+# renewed one); the hash names exactly the one that signed the app.
+leaf_certificate_sha1() {
+    local prefix="$scratch/leaf-certificate"
+    codesign --display --extract-certificates="$prefix" "$1" > /dev/null 2>&1 ||
+        fail "cannot read the certificates that signed ${1#"$root"/}"
+    [[ -s ${prefix}0 ]] || fail "${1#"$root"/} has no signing certificate"
+    shasum -a 1 "${prefix}0" | cut -d ' ' -f 1 | tr '[:lower:]' '[:upper:]'
+}
+
+dmg_signing_hint() {
+    cat >&2 <<'EOF'
+  The disk image is signed with the certificate that signed the app, so
+  that Developer ID Application certificate and its private key must be
+  in this Mac's keychain. If Xcode signed the app with a cloud-managed
+  certificate, its key stays with Apple and is not there. Create a
+  Developer ID Application certificate in Xcode › Settings › Accounts ›
+  Manage Certificates (only the team's Account Holder can), or import it
+  with its private key (.p12) from the Mac that made it, then run again.
+EOF
+}
+
+archive_direct() {
+    local app authority certificate assessment
+    export_archive developer-id
+    app="$out/export/$app_name.app"
+    [[ -d $app ]] || fail "the export has no $app_name.app"
+    check_app "$app" developer-id "$TEAM_ID" "$default_entitlements"
+    authority=$(codesign --display --verbose=2 "$app" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)
+    certificate=$(leaf_certificate_sha1 "$app")
+
+    make_dmg "$app"
+    say "signing the disk image as $authority (certificate SHA-1 $certificate)"
+    codesign --sign "$certificate" --timestamp "$dmg" || { dmg_signing_hint; fail "signing the disk image failed"; }
+    codesign --verify --strict "$dmg" || fail "the disk image signature does not verify"
+
+    notarize "$dmg"
+    xcrun stapler staple "$dmg" > "$out/stapler.log" 2>&1 || { cat "$out/stapler.log" >&2; fail "stapling failed"; }
+    xcrun stapler validate "$dmg" >> "$out/stapler.log" 2>&1 ||
+        { cat "$out/stapler.log" >&2; fail "the stapled ticket does not validate"; }
+    assessment=$(spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg" 2>&1) ||
+        fail "Gatekeeper rejects the disk image: $assessment"
+    [[ $assessment == *"source=Notarized Developer ID"* ]] ||
+        fail "Gatekeeper does not see a notarized Developer ID disk image: $assessment"
+
+    say "done: ${dmg#"$root"/}"
+    say "SHA-256 $(shasum -a 256 "$dmg" | cut -d ' ' -f 1)"
+}
+
+archive_mas() {
+    local pkg signature app
+    export_archive app-store-connect
+    pkg="$out/export/$app_name.pkg"
+    [[ -f $pkg ]] || fail "the export has no $app_name.pkg"
+    signature=$(pkgutil --check-signature "$pkg" 2>&1 || true)
+    if [[ $signature == *"no signature"* || $signature != *"($TEAM_ID)"* ]]; then
+        echo "$signature" >&2
+        fail "the package is not signed by team $TEAM_ID"
+    fi
+    pkgutil --expand-full "$pkg" "$out/pkg-contents" > /dev/null || fail "the package does not expand"
+    app=$(find "$out/pkg-contents" -type d -name "$app_name.app" -prune | head -n 1)
+    [[ -n $app ]] || fail "the package has no $app_name.app"
+    check_app "$app" app-store "$TEAM_ID" "$default_entitlements"
+
+    say "done: ${pkg#"$root"/}"
+    cat <<EOF
+$prefix: uploading is up to you, in one of two ways:
+  - Double-click ${archive#"$root"/} to open it in Xcode's
+    Organizer, then Validate App and Distribute App › App Store Connect.
+  - Upload ${pkg#"$root"/} with the Transporter app.
+  Keep the archive: it holds the debug symbols for crash reports
+  (make clean leaves dist/ alone).
+EOF
+}
+
+run_archive() {
+    local kind=$1
+    case ${DRY_RUN:-} in
+        "" | 0) dry_run=0 ;;
+        1 | yes | true) dry_run=1 ;;
+        *) setup_error "DRY_RUN must be 1 or empty, not \"$DRY_RUN\"" ;;
+    esac
+    if ((dry_run == 0)); then
+        require_team
+        [[ $kind == mas ]] || require_notary_profile
+    fi
+    command -v xcodebuild > /dev/null || setup_error "xcodebuild not found; install Xcode"
+    cd "$root"
+    [[ -d $project ]] || setup_error "$project is missing; run make generate"
+    app_name=$(identity_value PRODUCT_NAME)
+    [[ -n $app_name ]] || setup_error "no PRODUCT_NAME in $identity_file"
+
+    if ((dry_run)); then
+        out="$root/build/archive/dry-run/$kind"
+        rm -rf "$out"
+    else
+        out="$root/dist/$kind/$(date +%Y%m%d-%H%M%S)"
+        [[ ! -e $out ]] || setup_error "$out exists; try again in a second"
+    fi
+    mkdir -p "$out"
+    archive="$out/$app_name.xcarchive"
+
+    if ((dry_run)); then
+        say "DRY RUN: ad-hoc signed, for checking only. Nothing is signed for distribution, notarized or uploaded."
+        xcode_options=()
+        build_archive CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+    else
+        xcode_options=(-allowProvisioningUpdates)
+        build_archive CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development" "DEVELOPMENT_TEAM=$TEAM_ID"
+    fi
+    local archived_app="$archive/Products/Applications/$app_name.app"
+    [[ -d $archived_app ]] || fail "the archive has no $app_name.app"
+
+    if ((dry_run)); then
+        check_app "$archived_app" adhoc "" "$default_entitlements"
+        if [[ $kind == direct ]]; then
+            make_dmg "$archived_app"
+            say "unsigned disk image: ${dmg#"$root"/}"
+            say "skipped (dry run): export with Developer ID, signing the disk image, notarization, stapling, Gatekeeper check"
+        else
+            say "skipped (dry run): export for App Store Connect (signed .pkg) and its checks"
+        fi
+        say "dry run done: ${out#"$root"/}"
+        return
+    fi
+
+    if [[ $kind == direct ]]; then archive_direct; else archive_mas; fi
+}
+
+case ${1:-} in
+    mas | direct)
+        (($# == 1)) || usage
+        prefix="archive-$1"
+        run_archive "$1"
+        ;;
+    check-app)
+        shift
+        prefix=check-app
+        check_app_command "$@"
+        ;;
+    *) usage ;;
+esac

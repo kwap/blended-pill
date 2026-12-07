@@ -7,6 +7,9 @@ xcuserdata/
 DerivedData/
 build/
 
+# Release archives (Tools/archive); `make clean` keeps them
+/dist/
+
 # SwiftPM
 .build/
 .swiftpm/

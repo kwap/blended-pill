@@ -49,6 +49,18 @@ final class PassScheduler {
         task = nil
     }
 
+    /// Ends the wait of a pending pass and runs it now, for tests.
+    ///
+    /// Does nothing when no pass is pending.
+    func runPendingPass() {
+        guard let pending = task else {
+            return
+        }
+        pending.cancel()
+        task = nil
+        perform?()
+    }
+
     /// Waits until no pass is pending, for tests.
     func waitUntilIdle() async {
         while let task {

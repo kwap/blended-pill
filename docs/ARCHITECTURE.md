@@ -46,10 +46,11 @@ In short:
 | `App/` | Thin app target: entry point, status item, Settings and first-run windows, wiring, the app's String Catalog, and the icon (`Assets.xcassets`). No logic. |
 | `Packages/IsletKit/` | Local Swift package with all logic, tested with `swift test`. |
 | `Config/` | `Identity.xcconfig` (name, bundle ID, team, version: the only place), `Shared.xcconfig`, entitlements, privacy manifest. |
-| `Tools/` | `check-private-api` with self-tests in `Tools/tests/`, `verify-menubar`, a wrapper around the Swift package in `Tools/VerifyMenuBar/` (with its own tests), and `make-app-icon.swift`, which draws the committed icon PNGs (ADR 0009). |
-| `docs/` | This file, ADRs, progress log, kickoff brief. |
+| `Tools/` | `check-private-api` and `archive` (the distribution builds), with self-tests in `Tools/tests/`; `verify-menubar`, a wrapper around the Swift package in `Tools/VerifyMenuBar/` (with its own tests); `wallpaper-info`, a read-only report of each display's wallpaper for manual tests; and `make-app-icon.swift`, which draws the committed icon PNGs (ADR 0009). |
+| `docs/` | This file, ADRs, the testing guide (`TESTING.md`), the App Store listing draft (`APP_STORE.md`), progress log, kickoff brief. |
+| `PRIVACY.md` | The privacy statement. |
 | `project.yml` | XcodeGen spec. The `.xcodeproj` is generated and never committed. |
-| `Makefile` | `bootstrap`, `generate`, `build`, `strings`, `test`, `lint`, `format`, `verify`, `archive-mas`, `archive-direct`, `clean`. |
+| `Makefile` | `bootstrap`, `generate`, `build`, `strings`, `test`, `coverage`, `lint`, `format`, `verify`, `archive-mas`, `archive-direct`, `clean`. |
 
 ## Modules
 
@@ -126,12 +127,17 @@ Rules:
    `NSApplication.didChangeScreenParametersNotification`, active Space
    changes, wake, screens waking, the session becoming active again,
    appearance changes, relevant preference changes, and the app's menu
-   opening (`refresh()`). Wake, session and screen events and `refresh()`
-   also retry failures. A new menu bar text color is a trigger too: the
+   opening (`refresh()`). Wake, session events, `refresh()` and a screen
+   change that changed the displays also retry failures. A failure that
+   comes from the file itself (unsupported format, undecodable frame) is
+   retried only once the file's size or modification date changed. A new menu bar text color is a trigger too: the
    status item reports its button's `effectiveAppearance`. macOS has no
    public wallpaper change notification, so a new wallpaper is baked at
-   the next of these. A burst of events runs one pass. There are no
-   timers.
+   the next of these. A burst of events runs one pass. A change of only
+   the corner radius or the safety margin waits until the user stopped
+   stepping for about a second, so the steps share one bake; until then
+   the overlay keeps the old shape. There are no repeating timers, only
+   one-shot waits after an event.
 4. **Disable or quit.** Remove the overlays and restore every original
    wallpaper that was replaced, on the Space each display shows. While
    the effect is off, other Spaces are restored when they become
@@ -154,7 +160,8 @@ The app uses the AppKit life cycle (ADR 0008):
   item. Pages: General (on/off, open at login, which displays, corner
   radius, safety margin, and how the original wallpapers come back,
   including before removing the app), Displays (each display's state, problems, the
-  legibility hint, and the wallpaper file chosen for it), About (version,
+  legibility hint, a note while Reduce Transparency or Increase Contrast
+  is on, and the wallpaper file chosen for it), About (version,
   GPL-3.0 notice and license text).
 - **First-run window** (`WelcomeWindowController`, `WelcomeView`),
   shown at launch until the user ends the first run: what the app
@@ -199,7 +206,10 @@ wallpaper. Its rules:
   crash after it is restored at the next launch. Restoring sets the
   recorded URL, with the options the display shows now (the user may
   have changed the placement meanwhile); the bookmark only grants
-  access.
+  access. When the system reports no options at all, the recorded ones
+  are used, for the restore and for the coordinator's Fill Screen
+  check: no options read as the defaults would turn Fill Screen into
+  Fit to Screen.
 - **Never record our own output.** Every file in the processed directory
   is the app's own, with or without an entry. Re-applying over one keeps
   its original; without an entry the app refuses to replace or restore it
@@ -218,7 +228,10 @@ wallpaper. Its rules:
   system may purge Caches while a Space still shows a baked file. Only
   the copy holding the lock reads or writes them.
 - **Processed files with an entry are never deleted**, for example when
-  trimming a cache: a Space that is not visible may still show one. The
+  trimming a cache: a Space that is not visible may still show one. So
+  baked copies accumulate: one per wallpaper for every corner radius,
+  safety margin and display mode that was set, until the user deletes
+  the container after restoring every Space (README, uninstall). The
   coordinator deletes only baked files that no entry records, no visible
   display shows and no bake of this run made, and never while the
   ledger has a problem or once one may have been lost (set aside, or
@@ -250,22 +263,28 @@ wallpaper. Its rules:
   do the job.
 - One test target per module. Image fixtures are generated in code, never
   checked in.
-- The goal is at least 80 % line coverage of IsletKit
-  (`swift test --enable-code-coverage`). Tests must be fast and
-  deterministic, with no sleeps.
+- The goal is at least 80 % line coverage of IsletKit. `make coverage`
+  measures it (`swift test --enable-code-coverage`, package sources
+  only); it was 90.8 % on 2026-12-03 (`docs/TESTING.md`). Tests must be
+  fast and deterministic, with no sleeps.
 - The app target has no logic and so no unit tests. The text it shows
   about the status comes from `StatusText`, tested in `CoordinatorTests`
   together with the Coordinator String Catalog. On-screen behavior is
-  checked by `make verify` and by the manual matrix in `docs/TESTING.md`
-  (Phase 4).
+  checked by `make verify` and by the short check in
+  [`docs/TESTING.md`](TESTING.md).
 - `make verify` runs `Tools/verify-menubar`. It captures the top of each
   display with a camera housing (`screencapture -x -R`) and checks the
   pixels:
   - Strip: the menu bar rows are #000000 apart from menu titles, status
     items and the island (housing plus 60 pt each side). At least 75 % of
     the pixels, and every pixel in the top and bottom 4 pt.
-  - Corners: at least 99 % of each corner fillet's pixels are dark (no
-    channel above 24). A window or desktop icon over a corner also fails.
+  - Corners: at least 99 % of the inner 15 pt of each corner fillet, next
+    to the screen corner, is dark (no channel above 24). The rest is
+    measured but not checked ("rest of the fillet 38.0 % dark, not
+    checked (a window's corner may cover it)"), because a maximized
+    window's rounded corner (about 16.6 pt) may cover it. So a fill
+    smaller than `--fillet-radius` but at least about 14 pt (at 2x) is no
+    longer caught. A desktop icon in the screen corner also fails.
   - Text: the menu titles left of the island are light, with a contrast of
     at least 4.5:1.
   - It prints PASS or FAIL and keeps the captures and the report in
@@ -274,9 +293,9 @@ wallpaper. Its rules:
     the screen is locked or Screen Recording permission is missing.
   - `--image` checks a saved capture instead, so the checks are tested
     with generated PNGs.
-- `Tools/tests/` holds the self-tests of the shell tools, and
-  `Tools/VerifyMenuBar/Tests` the tests of `verify-menubar`. `make test`
-  runs both.
+- `Tools/tests/` holds the self-tests of the shell tools
+  (`check-private-api`, `archive`), and `Tools/VerifyMenuBar/Tests` the
+  tests of `verify-menubar`. `make test` runs both.
 
 ## Build and quality gates
 
@@ -292,8 +311,17 @@ wallpaper. Its rules:
 - The project is generated from `project.yml`. Build settings live in
   `Config/*.xcconfig`, never in the Xcode UI
   ([ADR 0002](adr/0002-generated-project-and-identity.md)).
-- Local builds are ad-hoc signed and sandboxed. Distribution signing is
-  Phase 4 ([ADR 0005](adr/0005-sandbox-signing-privacy.md)).
+- Local builds are ad-hoc signed and sandboxed. Distribution builds come
+  from `make archive-mas` (Mac App Store `.pkg`) and `make
+  archive-direct` (Developer ID, notarized and stapled DMG), both through
+  `Tools/archive`. They take `TEAM_ID` and `NOTARY_PROFILE`, stop before
+  building when one is missing, build the archive without
+  `get-task-allow`, and check the app that ships: signature, hardened
+  runtime, identity, entitlements and the private API scan. `DRY_RUN=1`
+  runs the same archive and checks ad-hoc signed, without credentials,
+  into `build/archive/dry-run/`. Real runs write to the ignored `dist/`,
+  which `make clean` keeps
+  ([ADR 0005](adr/0005-sandbox-signing-privacy.md)).
 
 ## Platform facts (measured on the target Mac)
 

@@ -13,6 +13,9 @@ public struct CoordinatorStatus: Sendable, Equatable {
     ///
     /// See ``BlackoutCoordinator/menuBarTextDidChange(_:)``.
     public var menuBarText: MenuBarText?
+    /// Reduce Transparency and Increase Contrast, as the system last
+    /// reported them.
+    public var accessibilityDisplayOptions: AccessibilityDisplayOptions
 
     /// Creates a status.
     ///
@@ -20,10 +23,33 @@ public struct CoordinatorStatus: Sendable, Equatable {
     ///   - displays: One entry per screen.
     ///   - ledgerIssue: A problem with the ledger, if any.
     ///   - menuBarText: The reported menu bar text color, if known.
-    public init(displays: [DisplayStatus] = [], ledgerIssue: LedgerIssue? = nil, menuBarText: MenuBarText? = nil) {
+    ///   - accessibilityDisplayOptions: The accessibility display options.
+    public init(
+        displays: [DisplayStatus] = [],
+        ledgerIssue: LedgerIssue? = nil,
+        menuBarText: MenuBarText? = nil,
+        accessibilityDisplayOptions: AccessibilityDisplayOptions = AccessibilityDisplayOptions()
+    ) {
         self.displays = displays
         self.ledgerIssue = ledgerIssue
         self.menuBarText = menuBarText
+        self.accessibilityDisplayOptions = accessibilityDisplayOptions
+    }
+
+    /// Whether to say that the bar may not look black: Reduce
+    /// Transparency or Increase Contrast is on, and at least one display
+    /// gets the effect.
+    ///
+    /// Both change how macOS draws the menu bar. Whether the bar still
+    /// looks black with them has not been checked on a real screen.
+    public var showsAccessibilityHint: Bool {
+        accessibilityDisplayOptions.isAnyOn
+            && displays.contains { display in
+                if case .inactive = display.state {
+                    return false
+                }
+                return true
+            }
     }
 
     /// Whether to show the legibility hint: the menu bar text is dark, and
@@ -125,7 +151,9 @@ public enum OverlayOnlyReason: Sendable, Equatable {
     /// The app may not read the wallpaper file. Ask the user to choose this
     /// file for the display, which grants access.
     case needsFileAccess(URL)
-    /// A file the app cannot bake: not a JPEG, PNG or HEIC image.
+    /// A file the app cannot bake: not a JPEG, PNG or HEIC image, or one
+    /// that does not decode. A bake that failed this way is tried again
+    /// only once the file's size or modification date changes.
     case unsupportedFile(URL)
     /// The wallpaper is not shown with "Fill Screen", the only placement the
     /// baked strip is drawn for.
@@ -138,8 +166,8 @@ public enum OverlayOnlyReason: Sendable, Equatable {
     /// the original again in System Settings.
     case unknownOriginal(URL)
     /// Baking or setting the wallpaper failed. The text says why. It is
-    /// tried again after waking, a screen change, a settings change or
-    /// ``BlackoutCoordinator/refresh()``, not on a Space change.
+    /// tried again after waking, a change of the displays, a settings
+    /// change or ``BlackoutCoordinator/refresh()``, not on a Space change.
     case failed(String)
 }
 

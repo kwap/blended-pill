@@ -11,7 +11,7 @@ the old one "Superseded by NNNN".
 | [0002](0002-generated-project-and-identity.md) | Generated Xcode project and one identity file | Accepted |
 | [0003](0003-package-modules.md) | IsletKit modules and dependency graph | Accepted |
 | [0004](0004-quality-gates.md) | Quality gates: lint, format, warnings, private API scan | Accepted |
-| [0005](0005-sandbox-signing-privacy.md) | Sandbox, entitlements, signing and privacy manifest | Accepted |
+| [0005](0005-sandbox-signing-privacy.md) | Sandbox, entitlements, signing and privacy manifest | Accepted, amended (archive targets) |
 | [0006](0006-license-and-cla.md) | GPL-3.0-only with a contributor license agreement | Accepted |
 | [0007](0007-coordinator-policy.md) | Coordinator policy, triggers and restore | Accepted |
 | [0008](0008-menu-and-settings-ui.md) | Status item, Settings window and status text | Accepted |

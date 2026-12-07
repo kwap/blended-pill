@@ -25,7 +25,6 @@ struct MenuBarAnalysisTests {
         #expect(analysis.strip.edgeRows == [0..<8, 82..<90])
         #expect(analysis.strip.edgeOffenders == 0)
         #expect(analysis.corners.map(\.side) == [.left, .right])
-        #expect(analysis.corners.allSatisfy { $0.darkShare == 1 && $0.pixels > 500 })
         #expect(analysis.text.isLight)
         #expect(analysis.text.contrast == 21)
         #expect(analysis.reportLines.allSatisfy { $0.contains(" PASS ") })
@@ -45,7 +44,7 @@ struct MenuBarAnalysisTests {
         #expect(!analysis.strip.passed)
         #expect(analysis.strip.mostCommon == RGB(115, 115, 115))
         #expect(analysis.strip.firstOffender == PixelSample(column: 0, row: 0, color: RGB(115, 115, 115)))
-        #expect(analysis.corners.allSatisfy { !$0.passed && $0.darkShare == 0 })
+        #expect(analysis.corners.allSatisfy { !$0.passed && $0.inner.darkShare == 0 })
         #expect(!analysis.text.isLight)
         #expect(!analysis.text.passed)
         #expect(analysis.reportLines[0].contains("most common rgb(115,115,115)"))
@@ -99,6 +98,133 @@ struct MenuBarAnalysisTests {
         #expect(beyondAnalysis.strip.firstOffender == PixelSample(column: 250, row: 82, color: RGB(42, 42, 42)))
     }
 
+    // MARK: - Corners
+
+    /// With nothing over it, the inner area and the rest of the fillet are
+    /// dark, and the report says so.
+    @Test func bareFilledCornerIsDarkAsAWhole() throws {
+        let analysis = try analyze(.blackBar)
+
+        #expect(analysis.corners.allSatisfy { $0.passed && $0.rest.darkShare == 1 && $0.rest.pixels > 300 })
+        #expect(analysis.corners.allSatisfy { $0.innerRadius == Limits.innerCornerRadius && $0.inner.pixels > 100 })
+        #expect(
+            analysis.reportLines[1]
+                == "corners  PASS  left: inner 15 pt 100.0 % dark, rest of the fillet 100.0 % dark; "
+                + "right: inner 15 pt 100.0 % dark, rest of the fillet 100.0 % dark "
+                + "(28 pt fillets, dark: channels <= 24, min 99 %)"
+        )
+    }
+
+    /// Under a maximized window only the inner area must be dark.
+    ///
+    /// The window covers most of the fillet with its own rounded corner,
+    /// about 16.6 pt on macOS 27.2.1, and the fill shows only in the
+    /// triangle beside the screen corner.
+    @Test func filledCornerUnderARoundedWindowPassesOnTheInnerArea() throws {
+        var capture = SyntheticCapture.blackBar
+        capture.paintWindow(RGB(236, 236, 236), cornerRadius: 16.6)
+
+        let analysis = try analyze(capture)
+
+        #expect(analysis.passed)
+        #expect(analysis.corners.allSatisfy { $0.passed && $0.inner.darkShare == 1 && !$0.rest.isDark })
+        #expect(
+            analysis.reportLines[1]
+                == "corners  PASS  left: inner 15 pt 100.0 % dark, rest of the fillet 13.8 % dark, "
+                + "not checked (a window's corner may cover it); right: inner 15 pt 100.0 % dark, "
+                + "rest of the fillet 13.8 % dark, not checked (a window's corner may cover it) "
+                + "(28 pt fillets, dark: channels <= 24, min 99 %)"
+        )
+    }
+
+    /// Wallpaper, or the gray the overlay turns over a bright wallpaper,
+    /// in the triangle between the screen corner and a window's rounded
+    /// corner fails, even under a dark window.
+    @Test(arguments: [SyntheticCapture.wallpaper, RGB(61, 61, 61)])
+    func lightTriangleBesideAWindowFails(triangle: RGB) throws {
+        var capture = SyntheticCapture.blackBar
+        capture.paintFillets(triangle)
+        capture.paintWindow(RGB(12, 14, 18), cornerRadius: 16.6)
+
+        let analysis = try analyze(capture)
+
+        #expect(!analysis.passed)
+        #expect(analysis.corners.allSatisfy { !$0.passed && $0.inner.darkShare == 0 })
+        #expect(analysis.reportLines[1].hasPrefix("corners  FAIL  left: inner 15 pt 0.0 % dark, brightest \(triangle)"))
+    }
+
+    /// A window whose corner is smaller than the inner area reaches into it,
+    /// so a light one fails the check although the fill is there.
+    @Test func windowWithASmallerCornerFails() throws {
+        var capture = SyntheticCapture.blackBar
+        capture.paintWindow(RGB(236, 236, 236), cornerRadius: 12)
+
+        let analysis = try analyze(capture)
+
+        #expect(analysis.corners.allSatisfy { !$0.passed && $0.inner.brightest?.color == RGB(236, 236, 236) })
+        #expect(
+            analysis.reportLines[1].hasSuffix(
+                "; a desktop icon, or a window with a smaller corner, in the screen corner also fails this"
+            )
+        )
+    }
+
+    /// Without a window, a fill smaller than the fillet radius passes while
+    /// it covers the inner area.
+    ///
+    /// The report says the rest was not checked. At 2x that is a fill from
+    /// about 13.7 pt, since the check leaves out the pixels within one
+    /// pixel of the inner arc.
+    @Test func fillSmallerThanTheRadiusPassesWhileItCoversTheInnerArea() throws {
+        var capture = SyntheticCapture()
+        capture.paintStrip(.black)
+        capture.paintMenuTitles(RGB(255, 255, 255))
+        var smaller = capture
+        smaller.paintFillets(.black, points: 20)
+        var tooSmall = capture
+        tooSmall.paintFillets(.black, points: 13)
+
+        let smallerAnalysis = try analyze(smaller)
+        let tooSmallAnalysis = try analyze(tooSmall)
+
+        #expect(smallerAnalysis.passed)
+        #expect(
+            smallerAnalysis.reportLines[1]
+                == "corners  PASS  left: inner 15 pt 100.0 % dark, rest of the fillet 42.5 % dark, "
+                + "not checked (a window's corner may cover it); right: inner 15 pt 100.0 % dark, "
+                + "rest of the fillet 42.5 % dark, not checked (a window's corner may cover it) "
+                + "(28 pt fillets, dark: channels <= 24, min 99 %)"
+        )
+        #expect(tooSmallAnalysis.corners.allSatisfy { !$0.passed })
+    }
+
+    /// A fillet radius at or below the inner radius is checked whole, and
+    /// the report calls it that.
+    @Test(arguments: [10.0, 15.0])
+    func filletNoLargerThanTheInnerAreaIsCheckedWhole(radius: Double) throws {
+        var layout = SyntheticCapture.layout
+        layout.filletRadius = radius
+        var missing = SyntheticCapture()
+        missing.paintStrip(.black)
+        missing.paintMenuTitles(RGB(255, 255, 255))
+
+        let filled = try analyze(.blackBar, layout: layout)
+        let unfilled = try analyze(missing, layout: layout)
+
+        #expect(filled.corners.allSatisfy { $0.passed && $0.innerRadius == radius && $0.rest.pixels == 0 })
+        #expect(
+            filled.reportLines[1]
+                == "corners  PASS  left: whole fillet 100.0 % dark; right: whole fillet 100.0 % dark "
+                + "(\(Int(radius)) pt fillets, dark: channels <= 24, min 99 %)"
+        )
+        #expect(
+            unfilled.reportLines[1].hasPrefix(
+                "corners  FAIL  left: whole fillet 0.0 % dark, brightest rgb(40,90,160) at x 0, y 90; "
+                    + "right: whole fillet 0.0 % dark"
+            )
+        )
+    }
+
     @Test func missingFilletFailsOnlyThatCorner() throws {
         var capture = SyntheticCapture()
         capture.paintStrip(.black)
@@ -110,9 +236,12 @@ struct MenuBarAnalysisTests {
         #expect(analysis.strip.passed)
         #expect(analysis.corners[0].passed)
         #expect(!analysis.corners[1].passed)
-        #expect(analysis.corners[1].brightest?.column ?? 0 > SyntheticCapture.width - 56)
         #expect(!analysis.passed)
-        #expect(analysis.reportLines[1].contains("right 0.0 % dark (brightest rgb(40,90,160)"))
+        #expect(
+            analysis.reportLines[1].contains(
+                "right: inner 15 pt 0.0 % dark, brightest rgb(40,90,160) at x 799, y 90 (28 pt fillets"
+            )
+        )
     }
 
     /// The fillets' anti-aliased arc is not checked: a fillet drawn one pixel

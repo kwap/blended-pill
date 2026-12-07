@@ -33,6 +33,9 @@ Done:
 | coordinator (with restore on quit and crash) | `feat/coordinator` | 2 | `feat: add coordinator and restore on quit` | done |
 | verify-tooling | `feat/verify-tooling` | 1 | `feat: add menu bar screenshot check` | done; no live capture yet (screen locked) |
 | menu-bar-extra-and-settings-ui, localization-ready | `feat/settings-ui` | 2 | `feat: add status menu and settings window` | done |
+| launch-at-login, onboarding, app icon | `feat/login-onboarding` | 1 | `feat: add first run, login item and app icon` | done |
+| release prep (docs, archive targets) | `feat/release-prep` | 1 | `feat: add release packaging and project docs` | done; real signing untested |
+| final fixes (after whole-app review) | `feat/final-fixes` | 1 | `fix: address final review findings` | done |
 
 ## Phase 1: Feasibility spike
 
@@ -59,3 +62,47 @@ Cleanup for the user to approve (created by agent test runs, not deleted):
 - `~/Library/Preferences/SettingsTests-815F2B59-DAA3-4B7C-ABB8-D5A6567E77E1.plist`
 - `~/Library/Containers/local.bookmarkprobe`
 - `~/Library/Containers/local.bookmarkprobe.control`
+
+## Status at end of unattended run (2026-12-03)
+
+Verified on `main`:
+
+- `make lint test build` passes with no warnings; private API scan clean.
+- IsletKit line coverage 91.11 %.
+- Launch check: welcome window appears, 0 % CPU when idle, wallpaper
+  unchanged. The effect was not turned on.
+
+Not verified (needs the user, see `docs/TESTING.md`):
+
+- Nothing the app itself does with the effect on has been seen on screen.
+- Fill Screen detection (TESTING C1, G3). If it is wrong, nothing is baked.
+- `make verify` has not run against a live screen.
+- Signing, notarization and App Store validation (need Team ID, certificates).
+
+Open review notes, not fixed:
+
+- A temporary read or memory failure during a bake can stay until relaunch.
+- No test for disable or quit during the shape-change wait.
+- The welcome window may not fit small scaled resolutions.
+- Baked copies accumulate.
+
+## On-screen check (2026-12-07)
+
+Short run with the user clicking and no new macOS permission
+(`docs/TESTING.md`). macOS 27.2.1, built-in display.
+
+Passed:
+
+- A HEIC picture set from Finder reports Fill Screen (`scaling: 3`,
+  `clipping: 1`) and is baked.
+- Bright picture: the bar is #000000 with light text (21:1).
+- The triangles beside a maximized terminal window's corners are black.
+- The original comes back with its placement and fill color on turning
+  off, on quit, and on quit after a force-quit and relaunch.
+- No errors in the app log.
+
+Found and fixed: `make verify` failed the corners under a maximized
+window (`fix: pass corner check under maximized windows`, two review
+rounds).
+
+Not checked: see `docs/TESTING.md`.

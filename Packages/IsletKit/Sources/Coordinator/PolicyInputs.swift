@@ -21,6 +21,32 @@ struct PolicyInputs: Equatable {
         safetyMargin = preferences.safetyMargin
         bookmarks = preferences.wallpaperBookmarks
     }
+
+    /// Whether these inputs differ from `other` in the shape only: the
+    /// corner radius or the safety margin.
+    ///
+    /// The user steps through these, and each value means a new bake.
+    func differsInShapeOnly(from other: Self) -> Bool {
+        var same = self
+        same.cornerRadius = other.cornerRadius
+        same.safetyMargin = other.safetyMargin
+        return self != other && same == other
+    }
+
+    /// The preferences a pass plans with: the current ones, with the shape
+    /// these inputs hold.
+    ///
+    /// A shape change waits until the user stops stepping, so a pass in
+    /// the meantime keeps the shape in use.
+    ///
+    /// - Parameter preferences: The current preferences.
+    /// - Returns: The preferences with this corner radius and safety margin.
+    func shape(appliedTo preferences: Preferences) -> Preferences {
+        var planned = preferences
+        planned.cornerRadius = cornerRadius
+        planned.safetyMargin = safetyMargin
+        return planned
+    }
 }
 
 extension LedgerIssue {

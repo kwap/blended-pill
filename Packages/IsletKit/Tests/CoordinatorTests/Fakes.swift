@@ -184,6 +184,9 @@ final class FakeOverlayWindows: OverlayWindowFactory {
 final class FakeEvents: SystemEventSource {
     private var handler: (@MainActor @Sendable (SystemEvent) -> Void)?
     private(set) var isStarted = false
+    /// What the coordinator reads; send `.accessibilityDisplayOptionsChanged`
+    /// after changing it, as the system would.
+    var accessibilityDisplayOptions = AccessibilityDisplayOptions()
 
     func start(_ handler: @escaping @MainActor @Sendable (SystemEvent) -> Void) {
         self.handler = handler

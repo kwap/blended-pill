@@ -1,15 +1,17 @@
 import DisplayGeometry
 import Foundation
 import WallpaperProcessing
+import WallpaperService
 
 /// The coordinator's bakes: one runs at a time, off the main actor, and
 /// each result or failure is remembered for the rest of the run.
 ///
-/// A pass asks ``outcome(for:)`` for each display's bake and hands the
+/// A pass asks ``outcome(for:on:)`` for each display's bake and hands the
 /// bakes it still needs to ``run(_:)``. Remembered results keep a repeated
 /// pass from hashing or baking an original again; remembered failures
 /// keep it from retrying something that failed until the caller forgets
-/// them.
+/// them, or, for a failure that comes from the file itself, until the
+/// file changes.
 @MainActor
 final class BakeQueue {
     /// What became of a bake.
@@ -26,6 +28,17 @@ final class BakeQueue {
         let task: Task<Void, Never>
     }
 
+    /// A bake that failed because of the file itself.
+    ///
+    /// For example its format, or a frame that does not decode. It fails
+    /// the same way until the file changes.
+    private struct FileFailure {
+        let reason: OverlayOnlyReason
+        let original: OriginalWallpaper
+        /// The file's version when the bake started, if it could be read.
+        let version: FileVersion?
+    }
+
     /// Called when a bake ends, unless the queue was stopped.
     ///
     /// The caller runs another pass, which sets the result or starts the
@@ -37,6 +50,9 @@ final class BakeQueue {
     private var running: Running?
     private var finished: [BakeKey: URL] = [:]
     private var failures: [BakeKey: OverlayOnlyReason] = [:]
+    /// By ``BakeKey/variant`` (the original and its options): the file
+    /// fails with any parameters.
+    private var fileFailures: [String: FileFailure] = [:]
     private var applyFailures: [ApplyKey: OverlayOnlyReason] = [:]
     private var isStopped = false
 
@@ -67,7 +83,9 @@ final class BakeQueue {
     ///   - display: The display it is for.
     /// - Returns: Its result, if known.
     func outcome(for key: BakeKey, on display: DisplayID) -> Outcome? {
-        if let failure = failures[key] ?? applyFailures[ApplyKey(display: display, key: key)] {
+        if let failure = failures[key] ?? fileFailures[key.variant]?.reason
+            ?? applyFailures[ApplyKey(display: display, key: key)]
+        {
             return .failed(failure)
         }
         guard let file = finished[key] else {
@@ -105,16 +123,18 @@ final class BakeQueue {
         let fileAccess = self.fileAccess
         let task = Task { [weak self] in
             let result: Result<BakedWallpaper, any Error>
+            var version: FileVersion?
             do {
                 let original = job.original
                 let baked = try await fileAccess.withReadAccess(to: original.url, bookmark: original.bookmark) {
-                    try await baker.bake($0, with: job.key.parameters, variant: job.key.variant)
+                    version = FileVersion(of: $0)
+                    return try await baker.bake($0, with: job.key.parameters, variant: job.key.variant)
                 }
                 result = .success(baked)
             } catch {
                 result = .failure(error)
             }
-            self?.finish(job, result)
+            self?.finish(job, result, version: version)
         }
         running = Running(key: job.key, task: task)
     }
@@ -131,9 +151,22 @@ final class BakeQueue {
     }
 
     /// Forgets failures, so the next pass tries again.
+    ///
+    /// A failure that comes from the file itself (its format, or a frame
+    /// that does not decode) stays until the file's size or modification
+    /// date changes: another try would fail the same way, and a bake can
+    /// take seconds. The file is looked at with the access its bookmark
+    /// grants.
     func forgetFailures() {
         failures.removeAll()
         applyFailures.removeAll()
+        fileFailures = fileFailures.filter { _, failure in
+            let original = failure.original
+            let now = try? fileAccess.withAccess(to: original.url, bookmark: original.bookmark) {
+                FileVersion(of: original.url)
+            }
+            return failure.version != nil && now == failure.version
+        }
     }
 
     /// Cancels the running bake and ignores all later results.
@@ -147,7 +180,7 @@ final class BakeQueue {
         await running?.task.value
     }
 
-    private func finish(_ job: BakeJob, _ result: Result<BakedWallpaper, any Error>) {
+    private func finish(_ job: BakeJob, _ result: Result<BakedWallpaper, any Error>, version: FileVersion?) {
         running = nil
         guard !isStopped else {
             return
@@ -159,9 +192,52 @@ final class BakeQueue {
             break
         case .failure(let error):
             logger.error("Could not bake a wallpaper: \(error, privacy: .private)")
-            failures[job.key] = OverlayOnlyReason(error, original: job.original.url)
+            let reason = OverlayOnlyReason(error, original: job.original.url)
+            if (error as? WallpaperProcessingError)?.comesFromTheFile == true {
+                fileFailures[job.key.variant] = FileFailure(reason: reason, original: job.original, version: version)
+            } else {
+                failures[job.key] = reason
+            }
         }
         didFinish?()
+    }
+}
+
+/// What tells one version of a file from the next: its size and
+/// modification date.
+struct FileVersion: Equatable {
+    let size: UInt64?
+    let modified: Date?
+
+    /// Reads the version of a file, or fails when it cannot be read.
+    ///
+    /// `FileManager` rather than `URL.resourceValues`, which caches values
+    /// on the URL and would miss a change. Reading the date is a
+    /// required-reason API, declared in `Config/PrivacyInfo.xcprivacy`
+    /// (`3B52.1`, files the user gave access to).
+    ///
+    /// - Parameter url: A file URL the app may read.
+    init?(of url: URL) {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+            return nil
+        }
+        size = (attributes[.size] as? NSNumber)?.uint64Value
+        modified = attributes[.modificationDate] as? Date
+    }
+}
+
+extension WallpaperProcessingError {
+    /// Whether the error comes from the file itself, so another try fails
+    /// the same way until the file changes: a format the baker does not
+    /// support, data that is not an image, or a frame that does not
+    /// decode.
+    fileprivate var comesFromTheFile: Bool {
+        switch self {
+        case .unsupportedFormat, .notAnImage, .frameNotDecodable:
+            true
+        case .invalidParameters, .sourceNotFound, .sourceNotReadable, .writeFailed:
+            false
+        }
     }
 }
 
@@ -179,7 +255,7 @@ extension OverlayOnlyReason {
     ///   - original: The user's wallpaper file.
     init(_ error: any Error, original: URL) {
         switch error as? WallpaperProcessingError {
-        case .unsupportedFormat?, .notAnImage?:
+        case .unsupportedFormat?, .notAnImage?, .frameNotDecodable?:
             self = .unsupportedFile(original)
         case .sourceNotReadable?:
             self = .needsFileAccess(original)

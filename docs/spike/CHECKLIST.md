@@ -12,6 +12,8 @@ section 5. Each step is marked:
   and the restore procedure below.
 
 Branch `spike/feasibility` is throwaway and is never merged or pushed.
+The screenshot images in `docs/spike/shots/` are not published either;
+their `.measure.txt` files are.
 
 ## 0. Setup
 

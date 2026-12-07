@@ -1,0 +1,32 @@
+#!/bin/bash
+# Prints, for each display, the wallpaper file and placement options that
+# the public NSWorkspace API reports for the current Space: the same values
+# the app reads. Read-only: it changes nothing. docs/TESTING.md uses it to
+# record the wallpaper before testing and to check what macOS reports.
+#
+#   wallpaper-info
+#
+# Scaling is NSImageScaling: 0 proportionally down, 1 axes independently
+# (Stretch), 2 none (Center), 3 proportionally up or down (Fill Screen when
+# clipping is true, Fit to Screen when it is false). "not set" means macOS
+# left the option out.
+set -euo pipefail
+
+exec osascript -l JavaScript - <<'EOF'
+ObjC.import("AppKit");
+const workspace = $.NSWorkspace.sharedWorkspace;
+const screens = $.NSScreen.screens;
+const show = (value) => (value.isNil() ? "not set" : ObjC.unwrap(value.description));
+const lines = [];
+for (let i = 0; i < screens.count; i++) {
+    const screen = screens.objectAtIndex(i);
+    const url = workspace.desktopImageURLForScreen(screen);
+    const options = workspace.desktopImageOptionsForScreen(screen);
+    lines.push(`${screen.localizedName.js}`);
+    lines.push(`  file:       ${url.isNil() ? "none" : url.path.js}`);
+    lines.push(`  scaling:    ${show(options.objectForKey($.NSWorkspaceDesktopImageScalingKey))}`);
+    lines.push(`  clipping:   ${show(options.objectForKey($.NSWorkspaceDesktopImageAllowClippingKey))}`);
+    lines.push(`  fill color: ${show(options.objectForKey($.NSWorkspaceDesktopImageFillColorKey))}`);
+}
+lines.join("\n");
+EOF

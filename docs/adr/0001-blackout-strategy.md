@@ -17,7 +17,7 @@ HEICs and static images, using public APIs inside the App Sandbox.
   the menu bar.
 - Pre-processing: a black strip baked into the wallpaper image.
 
-The spike (`spike/` on branch `spike/feasibility`, runs in
+The spike (`spike/` on the unpublished branch `spike/feasibility`, runs in
 `docs/spike/CHECKLIST.md`) measured both on a 2026 MacBook Pro running
 macOS 27.2.1. The built-in display is 3472 x 2266 px (1736 x 1133 pt
 @2x). The wallpapers were Catalina, style Dark, and the spike's bright
@@ -25,8 +25,8 @@ and dark fixtures (static, h24 dynamic, solar), in Light appearance.
 
 ## Evidence
 
-Screenshots are top-band captures in `docs/spike/shots/`, each with a
-`.measure.txt`. The text verdict uses the app menus left of the island.
+Each top-band screenshot has a `.measure.txt` in `docs/spike/shots/`; the
+images themselves are not published. The text verdict uses the app menus left of the island.
 
 1. **Geometry (Q5).**
    - The menu bar is 45 pt (90 px). Three sources agree: the visible

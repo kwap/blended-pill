@@ -77,7 +77,18 @@ final class Rig {
         }
     }
 
-    func makeCoordinator(coalescingDelay: Duration = .zero) -> BlackoutCoordinator {
+    /// Makes a coordinator on the fakes.
+    ///
+    /// - Parameters:
+    ///   - coalescingDelay: The wait for more events; zero yields once.
+    ///   - shapeSettleDelay: The wait for more shape changes; zero yields
+    ///     once. A long one keeps a shape change waiting until the test
+    ///     calls `endShapeWait()`.
+    /// - Returns: A coordinator that is not started yet.
+    func makeCoordinator(
+        coalescingDelay: Duration = .zero,
+        shapeSettleDelay: Duration = .zero
+    ) -> BlackoutCoordinator {
         BlackoutCoordinator(
             preferences: preferences,
             ledgerURL: folder.ledger,
@@ -87,7 +98,8 @@ final class Rig {
             baker: baker,
             bookmarks: bookmarks,
             events: events,
-            coalescingDelay: coalescingDelay
+            coalescingDelay: coalescingDelay,
+            shapeSettleDelay: shapeSettleDelay
         )
     }
 

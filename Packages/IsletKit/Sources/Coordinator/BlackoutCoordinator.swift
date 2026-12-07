@@ -25,7 +25,9 @@ import WallpaperService
 ///
 /// A pass runs at launch, then after each ``SystemEvent``, preference
 /// change, ``refresh()`` or reported menu bar text color. A burst of these
-/// runs one pass.
+/// runs one pass. A change of only the corner radius or the safety margin
+/// waits until the user stops stepping (about a second), so the steps
+/// share one bake.
 /// Bakes run one at a time, off the main actor; one that no display wants
 /// any more is cancelled. A pass over displays that already show the right
 /// baked file reads the wallpapers and changes nothing.
@@ -43,11 +45,16 @@ public final class BlackoutCoordinator {
     @ObservationIgnored private let desktop: any DesktopImageProviding
     @ObservationIgnored private let changer: WallpaperChanger
     @ObservationIgnored private let overlays: OverlayController
-    @ObservationIgnored private let bakes: BakeQueue
+    /// The bakes; internal for the test helpers (`+Testing`).
+    @ObservationIgnored let bakes: BakeQueue
     @ObservationIgnored private let processedDirectory: URL
     @ObservationIgnored private let fileAccess: BookmarkFileAccess
     @ObservationIgnored private let events: any SystemEventSource
-    @ObservationIgnored private let scheduler: PassScheduler
+    /// Merges a burst of requests into one pass; internal for the tests.
+    @ObservationIgnored let scheduler: PassScheduler
+    /// Waits until the user stops stepping the corner radius or safety
+    /// margin, so the steps share one bake; internal for the test helpers.
+    @ObservationIgnored let shapeScheduler: PassScheduler
 
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var isStopped = false
@@ -56,6 +63,9 @@ public final class BlackoutCoordinator {
     @ObservationIgnored private var preferencesChanged = false
     @ObservationIgnored private var inputs: PolicyInputs
     @ObservationIgnored private var needsPrune = true
+    /// The screens of the last pass, to tell a real display change.
+    @ObservationIgnored private var lastSnapshot: DisplaySnapshot?
+    @ObservationIgnored private var retryIfDisplaysChange = false
     /// The lock that keeps a second copy of the app away from these files.
     ///
     /// Set by ``live(preferences:)`` and held for the coordinator's life.
@@ -78,6 +88,12 @@ public final class BlackoutCoordinator {
     ///   - events: Delivers the system events.
     ///   - coalescingDelay: How long a pass waits for more events after
     ///     one arrives. Zero runs it on the next turn of the main actor.
+    ///   - shapeSettleDelay: How long a change of only the corner radius
+    ///     or the safety margin waits for the next one, so stepping
+    ///     through values bakes once, after the last step. The pass runs
+    ///     after one such delay without a change (at most five delays),
+    ///     so 1 second means 1 to 2 seconds after the last step. Until
+    ///     then the overlay and the bakes keep the shape in use.
     public init(
         preferences: PreferencesModel,
         ledgerURL: URL,
@@ -87,7 +103,8 @@ public final class BlackoutCoordinator {
         baker: any WallpaperBaking,
         bookmarks: any SecurityScopedBookmarks,
         events: any SystemEventSource,
-        coalescingDelay: Duration = .milliseconds(150)
+        coalescingDelay: Duration = .milliseconds(150),
+        shapeSettleDelay: Duration = .seconds(1)
     ) {
         let fileAccess = BookmarkFileAccess(preferences: preferences, bookmarks: bookmarks)
         let changer = WallpaperChanger(
@@ -105,6 +122,7 @@ public final class BlackoutCoordinator {
         processedDirectory = baker.cacheDirectory
         self.events = events
         scheduler = PassScheduler(delay: coalescingDelay)
+        shapeScheduler = PassScheduler(delay: shapeSettleDelay)
         overlays = OverlayController(factory: overlayWindows)
         inputs = PolicyInputs(preferences.preferences)
         status = CoordinatorStatus(ledgerIssue: LedgerIssue(changer.ledgerProblem))
@@ -117,6 +135,9 @@ public final class BlackoutCoordinator {
         }
         scheduler.perform = { [weak self] in
             self?.scheduledPass()
+        }
+        shapeScheduler.perform = { [weak self] in
+            self?.shapeSettled()
         }
     }
 
@@ -136,6 +157,8 @@ public final class BlackoutCoordinator {
             self?.handle(event)
         }
         observePreferences()
+        inputs = PolicyInputs(preferences.preferences)
+        status.accessibilityDisplayOptions = events.accessibilityDisplayOptions
         runPass()
     }
 
@@ -154,17 +177,19 @@ public final class BlackoutCoordinator {
         isStopped = true
         events.stop()
         scheduler.stop()
+        shapeScheduler.stop()
         bakes.stop()
         overlays.removeAll()
         // Every failure is logged, also for displays no pass has listed.
         let errors = changer.restoreAll().compactMapValues { restoreError($0) }
-        let displays = status.displays.map { display in
+        var new = status
+        new.displays = status.displays.map { display in
             var display = display
             display.state = .inactive(.effectDisabled)
             display.restoreError = errors[DisplayID(rawValue: display.displayID)]
             return display
         }
-        publish(CoordinatorStatus(displays: displays, ledgerIssue: status.ledgerIssue, menuBarText: status.menuBarText))
+        publish(new)
     }
 
     /// Retries what failed and checks every display again.
@@ -172,7 +197,10 @@ public final class BlackoutCoordinator {
     /// Call it on a user action, for example when the menu opens or the
     /// user asks to try again. When nothing failed it is cheap: one read
     /// of each display's wallpaper, and no bake. Waking, a returning
-    /// session and screen changes retry failures the same way.
+    /// session and a change of the displays retry failures the same way.
+    /// A failure that comes from the file itself, such as an unsupported
+    /// format, is tried again only once the file's size or modification
+    /// date changed.
     public func refresh() {
         needsPrune = true
         retryFailures()
@@ -196,26 +224,6 @@ public final class BlackoutCoordinator {
         requestPass()
     }
 
-    /// Waits until no pass is scheduled and no bake runs, for tests.
-    func settle() async {
-        while true {
-            if !scheduler.isIdle {
-                await scheduler.waitUntilIdle()
-            } else if !bakes.isIdle {
-                await bakes.waitForRunningBake()
-            } else {
-                return
-            }
-        }
-    }
-
-    /// Waits until no pass is scheduled, for tests.
-    ///
-    /// A bake may still run.
-    func settlePasses() async {
-        await scheduler.waitUntilIdle()
-    }
-
     // MARK: - Triggers
 
     private func handle(_ event: SystemEvent) {
@@ -227,12 +235,21 @@ public final class BlackoutCoordinator {
         case .sessionDidBecomeActive:
             isSessionActive = true
             retryFailures()
-        case .screenParametersChanged, .systemDidWake, .screensDidWake:
+        case .systemDidWake, .screensDidWake:
             // A volume, a display or access may be back.
             retryFailures()
+        case .screenParametersChanged:
+            // Also posted when nothing changed: retry only if the displays did.
+            retryIfDisplaysChange = true
+            requestPass()
         case .activeSpaceChanged, .appearanceChanged:
             // Frequent: a failure stays until one of the events above.
             requestPass()
+        case .accessibilityDisplayOptionsChanged:
+            // Only the status changes; the black is the same either way.
+            var new = status
+            new.accessibilityDisplayOptions = events.accessibilityDisplayOptions
+            publish(new)
         }
     }
 
@@ -286,17 +303,43 @@ public final class BlackoutCoordinator {
         if preferencesChanged {
             preferencesChanged = false
             observePreferences()
-            let new = PolicyInputs(preferences.preferences)
-            if new != inputs {
-                inputs = new
-                bakes.forgetFailures()
-                needsPrune = true
-                shouldRun = true
-            }
+            shouldRun = adopt(PolicyInputs(preferences.preferences), shapeSettled: false) || shouldRun
         }
         if shouldRun {
             runPass()
         }
+    }
+
+    /// Runs a pass for a shape change once the user stopped stepping.
+    private func shapeSettled() {
+        if adopt(PolicyInputs(preferences.preferences), shapeSettled: true) {
+            runPass()
+        }
+    }
+
+    /// Takes new preferences into the passes.
+    ///
+    /// A change of only the corner radius or the safety margin waits for
+    /// ``shapeScheduler`` instead, unless it has settled: every value
+    /// means a new bake, and each bake the ledger records stays on disk.
+    /// Any other change is taken at once, with the shape as it is now.
+    ///
+    /// - Parameters:
+    ///   - new: The preferences now.
+    ///   - shapeSettled: Whether the wait for more shape changes is over.
+    /// - Returns: Whether a pass should run now.
+    private func adopt(_ new: PolicyInputs, shapeSettled: Bool) -> Bool {
+        guard new != inputs else {
+            return false
+        }
+        if !shapeSettled, new.differsInShapeOnly(from: inputs) {
+            shapeScheduler.request()
+            return false
+        }
+        inputs = new
+        bakes.forgetFailures()
+        needsPrune = true
+        return true
     }
 
     // MARK: - Pass
@@ -306,7 +349,15 @@ public final class BlackoutCoordinator {
             return
         }
         passCount += 1
-        let plan = DisplayPlan(snapshot: displays.snapshot(), preferences: preferences.preferences)
+        let snapshot = displays.snapshot()
+        if retryIfDisplaysChange, snapshot != lastSnapshot {
+            bakes.forgetFailures()
+        }
+        retryIfDisplaysChange = false
+        lastSnapshot = snapshot
+        // The adopted shape: a newer one waits until the user stops stepping.
+        let planned = inputs.shape(appliedTo: preferences.preferences)
+        let plan = DisplayPlan(snapshot: snapshot, preferences: planned)
         overlays.update(plan.overlayShapes)
         let statuses = fileAccess.duringPass {
             var pass = DisplayPass(changer: changer, bakes: bakes, fileAccess: fileAccess)
@@ -315,7 +366,9 @@ public final class BlackoutCoordinator {
             return statuses
         }
         pruneIfNeeded(plan)
-        publish(CoordinatorStatus(displays: statuses, ledgerIssue: status.ledgerIssue, menuBarText: status.menuBarText))
+        var new = status
+        new.displays = statuses
+        publish(new)
     }
 
     private func publish(_ new: CoordinatorStatus) {

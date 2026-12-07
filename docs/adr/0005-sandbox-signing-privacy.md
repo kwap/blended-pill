@@ -60,6 +60,61 @@ Status: Accepted (2026-12-02)
   notarization and a DMG). These are Phase 4 work. Until then they fail
   with a clear message. They take the team from `DEVELOPMENT_TEAM` in
   `Config/Identity.xcconfig`.
+- Amended 2026-12-03 (release prep): the archive targets run
+  `Tools/archive`, with its self-test in `Tools/tests/archive-test`.
+  - **Credentials**: `TEAM_ID` (default: `DEVELOPMENT_TEAM`) and, for the
+    DMG, `NOTARY_PROFILE`, the name of a `notarytool` keychain profile.
+    When one is missing or malformed the target stops with exit status 2
+    and says how to provide it, before anything is built. The script
+    never reads the keychain itself.
+  - **Signing**: Xcode's automatic signing with
+    `-allowProvisioningUpdates`. The archive is signed for development
+    with the team; `xcodebuild -exportArchive` re-signs it with method
+    `app-store-connect` (a `.pkg`) or `developer-id`, signing style
+    automatic, destination `export`. This needs the fewest steps from
+    the owner: with the account signed in to Xcode, it creates the
+    certificates and the Mac App Store profile, and no profile names
+    live in the repository.
+  - **`get-task-allow`**: the archive is built with
+    `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO`, and the shipped app is
+    checked for it.
+  - **Checks** on the app that ships (for the Mac App Store, the app
+    expanded from the `.pkg`): `codesign --verify --deep --strict`;
+    hardened runtime; Developer ID Application with a secure timestamp,
+    or Apple Distribution with an embedded provisioning profile and the
+    application identifier `<team>.<bundle ID>`; the team; the
+    entitlements are exactly those of `Config/BlendedPill.entitlements`
+    (no other `com.apple.security.*` key, no `get-task-allow`);
+    `Tools/check-private-api --binary` (ADR 0004).
+  - **DMG**: the app and a link to `/Applications` in a compressed
+    image, signed with the app's Developer ID identity (amended
+    2026-12-03: named by the SHA-1 of the app's leaf certificate, read
+    with `codesign --display --extract-certificates`, because the
+    certificate's name can match an old and a renewed certificate). This
+    needs that Developer ID Application certificate with its private key
+    in the signing Mac's keychain; a cloud-managed certificate that Xcode
+    used for the export has no local key, and the step then stops with
+    how to get one. Only the Account Holder can create it. Notarized once
+    as the outer container (`notarytool submit --wait`), stapled,
+    validated, and assessed by Gatekeeper (`spctl`, "Notarized Developer
+    ID"). The app inside is not stapled on its own: Gatekeeper finds its
+    ticket online. That saves a second submission, but a copy of the app
+    first opened offline cannot be checked.
+  - **Uploading** stays with the owner (Organizer or Transporter).
+  - **Output**: real runs write to `dist/<mas|direct>/<time>/`, which
+    git ignores and `make clean` keeps, because the archive holds the
+    debug symbols needed for crash reports of that release. Dry runs
+    write to `build/archive/dry-run/`, which `make clean` deletes.
+  - **Dry run** (`DRY_RUN=1`): the same archive, ad-hoc signed, the same
+    checks for an ad-hoc signature, and an unsigned DMG; no
+    credentials. Measured on 2026-12-03 (Xcode 27.2): the archived app
+    is arm64 only, `flags=0x10002(adhoc,runtime)`, with exactly the two
+    entitlements and no `get-task-allow`. The same checks on a Debug
+    build fail, as they should: hardened runtime off and
+    `get-task-allow` present.
+  - **Not verified**: real signing, export, notarization and Gatekeeper,
+    for lack of a team. The first real run is part of `docs/TESTING.md`
+    (section J).
 - **Privacy manifest** (`Config/PrivacyInfo.xcprivacy`, copied into the
   app's resources):
   - No tracking, no tracking domains, no collected data.
@@ -70,6 +125,11 @@ Status: Accepted (2026-12-02)
     in the same branch. For example, reading file timestamps of cached
     wallpapers in the container needs `NSPrivacyAccessedAPICategoryFileTimestamp`
     with `C617.1`; for user-selected files it is `3B52.1`.
+  - Amended 2026-12-03: `NSPrivacyAccessedAPICategoryFileTimestamp` with
+    `3B52.1` is declared. The bake queue reads the size and modification
+    date of a wallpaper file that failed to bake because of the file
+    itself, under the user's grant, to retry only once it changed
+    (ADR 0007, decision 6).
 
 ## Consequences
 

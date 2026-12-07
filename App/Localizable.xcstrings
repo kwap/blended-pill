@@ -97,6 +97,9 @@
     "General" : {
 
     },
+    "If System Settings changes a display’s picture from a folder or album (Change picture), baking the current picture ends that rotation, and turning the black menu bar off brings back only that picture. Choose the folder or album again in System Settings › Wallpaper to rotate again." : {
+
+    },
     "Makes the menu bar solid black, so the camera housing blends into it." : {
 
     },

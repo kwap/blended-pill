@@ -18,6 +18,16 @@ VERIFY_DIR := Tools/VerifyMenuBar
 APP_NAME := $(shell sed -n 's/^PRODUCT_NAME[[:space:]]*=[[:space:]]*//p' Config/Identity.xcconfig | sed 's/[[:space:]]*$$//')
 APP := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/$(APP_NAME).app
 
+# Distribution (archive-mas, archive-direct; see Tools/archive). The team
+# defaults to DEVELOPMENT_TEAM in the identity file; set TEAM_ID to use
+# another. NOTARY_PROFILE names a notarytool keychain profile. DRY_RUN=1
+# builds an ad-hoc signed archive and runs the checks without any
+# credentials.
+TEAM_ID ?= $(shell sed -n 's/^DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*//p' Config/Identity.xcconfig | sed 's/[[:space:]]*$$//')
+NOTARY_PROFILE ?=
+DRY_RUN ?=
+export TEAM_ID NOTARY_PROFILE DRY_RUN
+
 SWIFT_SOURCES := App $(PACKAGE_DIR)/Package.swift $(PACKAGE_DIR)/Sources $(PACKAGE_DIR)/Tests \
 	$(VERIFY_DIR)/Package.swift $(VERIFY_DIR)/Sources $(VERIFY_DIR)/Tests
 SHIPPING_SOURCES := App $(PACKAGE_DIR)/Sources
@@ -37,7 +47,7 @@ STRING_CATALOGS := \
 	$(PACKAGE_DIR)/Sources/Coordinator/Resources/Localizable.xcstrings=$(INTERMEDIATES)/IsletKit.build/$(CONFIGURATION)/Coordinator-t.build/Objects-normal
 STRINGS_CHECK_DIR := $(BUILD_DIR)/strings-check
 
-.PHONY: all help bootstrap generate build strings test lint format verify archive-mas archive-direct clean
+.PHONY: all help bootstrap generate build strings test coverage lint format verify archive-mas archive-direct clean
 
 all: lint test build
 
@@ -48,12 +58,14 @@ help:
 	@echo "                     scan the binary for private API"
 	@echo "make strings         update the String Catalogs from the strings the last build found in the code"
 	@echo "make test            run the IsletKit tests and the tool self-tests"
+	@echo "make coverage        IsletKit line coverage of the package sources"
 	@echo "make lint            SwiftLint, swift format lint, private API source scan"
 	@echo "make format          rewrite Swift sources with swift format"
 	@echo "make verify          screenshot check of the menu bar: black strip, dark corners, light text"
-	@echo "make archive-mas     Mac App Store archive (not implemented yet)"
-	@echo "make archive-direct  Developer ID archive and notarized DMG (not implemented yet)"
-	@echo "make clean           remove build output and the generated project"
+	@echo "make archive-mas     Mac App Store archive and signed .pkg, checked (TEAM_ID; DRY_RUN=1 without)"
+	@echo "make archive-direct  Developer ID archive, notarized and stapled DMG, checked"
+	@echo "                     (TEAM_ID, NOTARY_PROFILE; DRY_RUN=1 without)"
+	@echo "make clean           remove build output and the generated project; keeps release archives in dist/"
 
 bootstrap:
 	@missing=0; \
@@ -121,6 +133,7 @@ test:
 	fi
 	@grep -E '^(✔|✘) (Test run|Suite)' $(BUILD_DIR)/swift-test.log | grep -v 'with 0 tests' || true
 	@Tools/tests/check-private-api-test
+	@Tools/tests/archive-test
 	@if ! swift test --package-path $(VERIFY_DIR) > $(BUILD_DIR)/verify-menubar-test.log 2>&1; then \
 		cat $(BUILD_DIR)/verify-menubar-test.log >&2; echo "test: FAILED (verify-menubar)" >&2; exit 1; \
 	fi
@@ -129,6 +142,22 @@ test:
 	fi
 	@grep -E '^(✔|✘) Test run' $(BUILD_DIR)/verify-menubar-test.log | sed 's/^/verify-menubar: /'
 	@echo "test: OK"
+
+# Line coverage of the IsletKit sources (tests and dependencies left out),
+# over all six test bundles. The full report goes to build/coverage.txt.
+coverage:
+	@mkdir -p $(BUILD_DIR)
+	@if ! swift test --package-path $(PACKAGE_DIR) --enable-code-coverage > $(BUILD_DIR)/coverage-test.log 2>&1; then \
+		cat $(BUILD_DIR)/coverage-test.log >&2; echo "coverage: tests FAILED" >&2; exit 1; \
+	fi
+	@codecov=$$(swift test --package-path $(PACKAGE_DIR) --show-codecov-path); products=$${codecov%/codecov/*}; \
+	objects=(); for bundle in "$$products"/*.xctest; do \
+		name=$${bundle##*/}; objects+=(-object "$$bundle/Contents/MacOS/$${name%.xctest}"); \
+	done; \
+	xcrun llvm-cov report "$${objects[@]}" -instr-profile "$$products/codecov/default.profdata" \
+		-ignore-filename-regex='(\.build|Tests)/' > $(BUILD_DIR)/coverage.txt
+	@awk '$$1 == "TOTAL" { print "coverage: IsletKit lines " $$10 " (" $$8 " lines, " $$9 " not run); report in $(BUILD_DIR)/coverage.txt" }' \
+		$(BUILD_DIR)/coverage.txt
 
 lint:
 	@swiftlint lint --strict --quiet
@@ -145,15 +174,14 @@ format:
 verify:
 	@Tools/verify-menubar
 
-archive-mas:
-	@echo "archive-mas: not implemented yet (Phase 4, release prep). It will need DEVELOPMENT_TEAM" >&2
-	@echo "             in Config/Identity.xcconfig and an Apple Distribution certificate." >&2
-	@exit 1
+# Real archives go to dist/<mas|direct>/<time>/, which clean leaves alone;
+# dry runs to build/archive/dry-run/ (see Tools/archive). Uploading to App
+# Store Connect is left to the owner.
+archive-mas: generate
+	@Tools/archive mas
 
-archive-direct:
-	@echo "archive-direct: not implemented yet (Phase 4, release prep). It will need DEVELOPMENT_TEAM," >&2
-	@echo "                a Developer ID Application certificate and a notarytool keychain profile." >&2
-	@exit 1
+archive-direct: generate
+	@Tools/archive direct
 
 clean:
 	rm -rf $(BUILD_DIR) $(PROJECT) $(PACKAGE_DIR)/.build $(VERIFY_DIR)/.build

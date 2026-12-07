@@ -46,7 +46,16 @@ Spaces, appearance, sleep and preferences change. Constraints:
    often changes it.
 2. **Coalescing.** A request starts a one-shot wait of 150 ms; a pass
    runs once no request arrived during one wait, after at most five
-   waits. With no events the app does nothing.
+   waits. With no events the app does nothing. Amended 2026-12-03: a
+   change of only the corner radius or the safety margin waits the same
+   way with 1 second waits, so it runs 1 to 2 seconds after the last
+   change (at most 5 seconds while the user keeps stepping). Each value
+   means a new bake, and recorded bakes are never deleted (decision 11),
+   so stepping from 28 to 40 pt would otherwise leave up to six copies
+   of each wallpaper. Until then the overlay and every pass keep the
+   shape in use. Any other preference change is taken at once, with the
+   newest shape. The delay is a parameter, so tests end the wait by hand
+   instead of sleeping.
 3. **Per screen** (`DisplayPlan`):
    - Inactive, restoring the original: effect off; no camera housing
      while the scope is "camera housing"; no menu bar (the screens
@@ -76,7 +85,16 @@ Spaces, appearance, sleep and preferences change. Constraints:
    every Space switch. They are retried after waking, screens waking, a
    returning session, a screen change, a relevant preference change, and
    `refresh()`. Space and appearance changes do not retry: they come
-   often.
+   often. Amended 2026-12-03:
+   - A failure that comes from the file itself (an unsupported format,
+     data that is not an image, a frame that does not decode) fails the
+     same way every time, and a bake can take seconds. It is kept by
+     original and options, whatever the parameters, and retried at those
+     triggers only when the file's size or modification date differs
+     from when the bake started.
+   - `didChangeScreenParametersNotification` also comes when nothing a
+     pass uses changed. It retries failures only when the display
+     snapshot differs from the last pass's; it always runs a pass.
 7. **Setting.** A pass reads the wallpaper and sets the finished bake in
    one main-actor turn, so a bake never replaces a wallpaper the user
    chose while it ran. A display that already shows the right file is
@@ -90,7 +108,12 @@ Spaces, appearance, sleep and preferences change. Constraints:
    nothing. Status is published only when it changes.
 9. **Restore.** Every restore sets the original with the options the
    display shows now, so a placement the user picked while the baked
-   file showed is kept.
+   file showed is kept. Amended 2026-12-03: when
+   `desktopImageOptions(for:)` reports no keys (or `nil`), the recorded
+   options of the original are used instead, both for the restore and
+   for the Fill Screen check of a display that shows a baked file. No
+   options say nothing about the placement; read as the defaults they
+   would mean Fit to Screen.
    - Effect off: overlays go, and every pass restores the originals, so
      each Space is restored when it becomes visible.
    - Quit and logout: the app calls `stop()` from
@@ -120,7 +143,16 @@ Spaces, appearance, sleep and preferences change. Constraints:
 12. **Status.** `CoordinatorStatus` lists each screen's state and
     reason, restore failures and ledger problems. The legibility hint
     shows when the reported menu bar text is dark and a display has the
-    overlay only (see decision 1 for what is not wired).
+    overlay only (see decision 1 for what is not wired). Amended
+    2026-12-03: the status also carries Reduce Transparency and Increase
+    Contrast, read at `start()` and on
+    `NSWorkspace.accessibilityDisplayOptionsDidChangeNotification`
+    (documented, posted to the workspace notification center). While
+    either is on and a display has the effect, Settings › Displays notes
+    that the bar may not look black. Both change how macOS draws the menu
+    bar, and neither has been checked on screen (ADR 0001, open points),
+    so the note says "may" and does not count as a problem. The
+    notification updates the status only and runs no pass.
 
 ## Consequences
 
@@ -130,7 +162,8 @@ Spaces, appearance, sleep and preferences change. Constraints:
   this policy relies on is not verified on screen yet (ADR 0001, open
   points).
 - Recorded baked files are never deleted, so the folder grows with each
-  new original and setting. Once a ledger is lost, nothing is pruned
+  new original and setting: one copy per wallpaper for each corner
+  radius and safety margin the user settled on, and per display mode. Once a ledger is lost, nothing is pruned
   again. A later item may drop entries whose original no Space shows
   any more.
 - An original edited in place keeps its old bake until the next launch.

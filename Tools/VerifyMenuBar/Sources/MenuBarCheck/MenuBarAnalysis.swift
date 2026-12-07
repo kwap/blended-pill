@@ -38,7 +38,7 @@ public struct CaptureLayout: Equatable, Sendable {
 /// The pass limits of the checks.
 ///
 /// They come from ADR 0001 and the spike's captures on the target Mac
-/// (`docs/spike/shots`).
+/// (measurements in `docs/spike/shots`).
 public enum Limits {
     /// The least share of exact #000000 pixels in the strip, island left out.
     ///
@@ -56,8 +56,16 @@ public enum Limits {
     public static let islandMargin = 60.0
     /// The brightest channel value a corner pixel may have to count as dark.
     public static let cornerDarkMaximum: UInt8 = 24
-    /// The least share of dark pixels in each corner fillet.
+    /// The least share of dark pixels in a corner area.
     public static let minimumCornerDarkShare = 0.99
+    /// The radius in points of each fillet's inner area, next to the screen
+    /// corner, which must be dark.
+    ///
+    /// A maximized window may cover the rest with its rounded corner: on the
+    /// target Mac (macOS 27.2.1) its outline lies on an arc of about 16.6 pt
+    /// in two apps' windows, and the fillet stayed dark up to 17 pt under
+    /// them. 15 pt keeps clear of that anti-aliased outline.
+    public static let innerCornerRadius = 15.0
     /// The least contrast ratio of the menu text (WCAG AA, normal text).
     public static let minimumContrast = 4.5
 }
@@ -113,26 +121,6 @@ public enum Side: String, Sendable {
     case left
     /// The right edge.
     case right
-}
-
-/// Whether one corner fillet below the strip is dark.
-public struct CornerCheck: Equatable, Sendable {
-    /// Which corner.
-    public var side: Side
-    /// How many fillet pixels were checked: those wholly outside the arc,
-    /// so its anti-aliased edge does not count.
-    public var pixels: Int
-    /// The share of pixels whose channels are all at most ``Limits/cornerDarkMaximum``.
-    public var darkShare: Double
-    /// The share of exact #000000 pixels.
-    public var blackShare: Double
-    /// The pixel with the largest channel value.
-    public var brightest: PixelSample?
-
-    /// True when enough of the fillet is dark.
-    public var passed: Bool {
-        darkShare >= Limits.minimumCornerDarkShare
-    }
 }
 
 /// How the menu titles stand out from the strip.
@@ -269,60 +257,6 @@ public struct MenuBarAnalysis: Equatable, Sendable {
             edgeOffenders: offenders,
             firstOffender: first
         )
-    }
-
-    /// Checks the pixels outside a quarter circle of the fillet radius in
-    /// the square below the strip at each edge, as `BlackoutShape` draws it.
-    private static func checkCorners(_ image: RGBAImage, layout: CaptureLayout) throws(AnalysisError) -> [CornerCheck] {
-        guard layout.filletRadius > 0 else {
-            return []
-        }
-        let radius = layout.filletRadius * layout.scale
-        let top = layout.menuBarHeight * layout.scale
-        let firstRow = Int(top.rounded(.up))
-        let endRow = Int((top + radius).rounded(.up))
-        guard image.height >= endRow else {
-            throw .tooShort(needed: endRow, actual: image.height, forCorners: true)
-        }
-        let columns = min(image.width, Int(radius.rounded(.up)))
-        return [Side.left, .right].map { side in
-            var pixels = 0
-            var dark = 0
-            var black = 0
-            var brightest: PixelSample?
-            for row in firstRow..<endRow {
-                for offset in 0..<columns {
-                    // Pixel centers, measured from the screen edge and the strip.
-                    let across = Double(offset) + 0.5
-                    let down = Double(row) + 0.5 - top
-                    // One pixel off the arc, so its anti-aliased edge is left out.
-                    guard across < radius, down < radius,
-                        hypot(radius - across, radius - down) >= radius + 1
-                    else {
-                        continue
-                    }
-                    let column = side == .left ? offset : image.width - 1 - offset
-                    let color = image[column, row]
-                    pixels += 1
-                    if color.maxChannel <= Limits.cornerDarkMaximum {
-                        dark += 1
-                    }
-                    if color == .black {
-                        black += 1
-                    }
-                    if color.maxChannel > brightest?.color.maxChannel ?? 0 {
-                        brightest = PixelSample(column: column, row: row, color: color)
-                    }
-                }
-            }
-            return CornerCheck(
-                side: side,
-                pixels: pixels,
-                darkShare: pixels > 0 ? Double(dark) / Double(pixels) : 1,
-                blackShare: pixels > 0 ? Double(black) / Double(pixels) : 1,
-                brightest: brightest
-            )
-        }
     }
 
     /// Measures the strip left of the island and its margin (or the left

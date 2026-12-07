@@ -166,15 +166,38 @@ struct FilePathTests {
     func symlinkedSpelling() throws {
         let folder = try TestFolder()
         let file = try folder.processed("Dunes-black.heic")
-        let real = file.resolvingSymlinksInPath()
-        // /var is a symlink to /private/var; spell the same file both ways.
-        let path = real.path
-        let other = URL(filePath: path.hasPrefix("/private/") ? String(path.dropFirst(8)) : "/private\(path)")
-        try #require(FileManager.default.fileExists(atPath: other.path))
+        let other = try Self.otherSpelling(of: file)
 
         #expect(other.isSameFile(as: file))
+        #expect(FilePaths(other).isSameFile(as: FilePaths(file)))
         #expect(other.isInside(folder.processedDirectory))
         #expect(file.isInside(URL(filePath: other.deletingLastPathComponent().path)))
+    }
+
+    @MainActor
+    @Test("A ledger entry is found when the display spells its processed file through a symlink")
+    func entryThroughSymlink() throws {
+        let folder = try TestFolder()
+        let dunes = try folder.picture("Dunes.heic")
+        let baked = try folder.processed("Dunes-black.heic")
+        let desktop = FakeDesktop()
+        desktop.attach(builtIn, showing: dunes, options: fill)
+        let changer = makeChanger(desktop, folder)
+        try changer.apply(baked, to: builtIn)
+
+        desktop.userChooses(try Self.otherSpelling(of: baked), options: fill, on: builtIn)
+
+        #expect(try changer.currentWallpaper(on: builtIn).original?.url == dunes)
+        #expect(try changer.restore(builtIn) == .restored(OriginalWallpaper(url: dunes, options: fill)))
+    }
+
+    /// The same existing file, spelled with or without `/private`: `/var`
+    /// is a symlink to `/private/var`, where the temporary folder lives.
+    static func otherSpelling(of file: URL) throws -> URL {
+        let path = file.resolvingSymlinksInPath().path
+        let other = URL(filePath: path.hasPrefix("/private/") ? String(path.dropFirst(8)) : "/private\(path)")
+        try #require(FileManager.default.fileExists(atPath: other.path))
+        return other
     }
 }
 

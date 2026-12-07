@@ -41,12 +41,13 @@ struct SyntheticCapture {
         fill(columns: 0..<Self.width, rows: 0..<Int(points * 2), color)
     }
 
-    /// Paints the concave fillets below a 45 pt strip: every pixel whose
-    /// center lies outside the quarter circle, as the overlay draws them.
-    mutating func paintFillets(_ color: RGB, sides: [Side] = [.left, .right]) {
-        let radius = 56.0
-        for row in 90..<146 {
-            for offset in 0..<56 {
+    /// Paints the concave fillets of `points` radius below a 45 pt strip:
+    /// every pixel whose center lies outside the quarter circle, as the
+    /// overlay draws them.
+    mutating func paintFillets(_ color: RGB, sides: [Side] = [.left, .right], points: Double = 28) {
+        let radius = points * 2
+        for row in 90..<(90 + Int(radius)) {
+            for offset in 0..<Int(radius) {
                 let across = Double(offset) + 0.5
                 let down = Double(row - 90) + 0.5
                 guard hypot(radius - across, radius - down) > radius else {
@@ -55,6 +56,33 @@ struct SyntheticCapture {
                 for side in sides {
                     image[side == .left ? offset : Self.width - 1 - offset, row] = color
                 }
+            }
+        }
+    }
+
+    /// Paints a window that fills the display below a 45 pt menu bar, with
+    /// rounded top corners of `cornerRadius` points and an anti-aliased edge,
+    /// as a maximized window covers the fillets.
+    mutating func paintWindow(_ color: RGB, cornerRadius: Double) {
+        let radius = cornerRadius * 2
+        for row in 90..<Self.height {
+            for column in 0..<Self.width {
+                let across = Double(min(column, Self.width - 1 - column)) + 0.5
+                let down = Double(row - 90) + 0.5
+                var coverage = 1.0
+                if across < radius, down < radius {
+                    // The share of the pixel inside the arc, from its center's distance.
+                    coverage = min(1, max(0, radius + 0.5 - hypot(radius - across, radius - down)))
+                }
+                let under = image[column, row]
+                func mix(_ top: UInt8, _ bottom: UInt8) -> UInt8 {
+                    UInt8((Double(top) * coverage + Double(bottom) * (1 - coverage)).rounded())
+                }
+                image[column, row] = RGB(
+                    mix(color.red, under.red),
+                    mix(color.green, under.green),
+                    mix(color.blue, under.blue)
+                )
             }
         }
     }

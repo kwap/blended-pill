@@ -207,6 +207,27 @@ struct RestoreTests {
         #expect(rig.desktop.shown(on: builtIn) == DesktopImage(url: dunes, options: fit))
     }
 
+    @Test("A baked file shown with no reported options keeps the recorded Fill Screen, and is restored with it")
+    func noReportedOptions() async throws {
+        let rig = try Rig()
+        let dunes = try rig.folder.picture("Dunes.heic")
+        rig.desktop.attach(builtIn, showing: dunes)
+        let coordinator = await rig.started()
+        let baked = try #require(rig.desktop.shown(on: builtIn)?.url)
+
+        // desktopImageOptions(for:) returns nil or an empty dictionary.
+        rig.desktop.userChooses(baked, options: WallpaperOptions(), on: builtIn)
+        rig.events.send(.activeSpaceChanged)
+        await coordinator.settle()
+
+        #expect(coordinator.state(of: builtIn) == .baked)
+        #expect(rig.desktop.shown(on: builtIn)?.url == baked)
+
+        coordinator.stop()
+
+        #expect(rig.desktop.shown(on: builtIn) == DesktopImage(url: dunes, options: fill))
+    }
+
     @Test("A damaged ledger is reported; a baked file it recorded is reported and kept")
     func damagedLedger() async throws {
         let rig = try Rig()

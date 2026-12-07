@@ -24,6 +24,39 @@ public enum SystemEvent: Sendable, Equatable, CaseIterable {
     /// Another user's session took the screen
     /// (`NSWorkspace.sessionDidResignActiveNotification`).
     case sessionDidResignActive
+    /// Reduce Transparency, Increase Contrast or another accessibility
+    /// display option changed
+    /// (`NSWorkspace.accessibilityDisplayOptionsDidChangeNotification`).
+    /// Read the new values from
+    /// ``SystemEventSource/accessibilityDisplayOptions``.
+    case accessibilityDisplayOptionsChanged
+}
+
+/// The accessibility display options that may change how macOS draws the
+/// menu bar over the black strip.
+///
+/// Whether they do has not been checked on a real screen (ADR 0001, open
+/// points), so the app only says that the bar may not look black.
+public struct AccessibilityDisplayOptions: Sendable, Equatable {
+    /// Reduce Transparency (`accessibilityDisplayShouldReduceTransparency`).
+    public var reduceTransparency: Bool
+    /// Increase Contrast (`accessibilityDisplayShouldIncreaseContrast`).
+    public var increaseContrast: Bool
+
+    /// Creates the options; both default to off.
+    ///
+    /// - Parameters:
+    ///   - reduceTransparency: Whether Reduce Transparency is on.
+    ///   - increaseContrast: Whether Increase Contrast is on.
+    public init(reduceTransparency: Bool = false, increaseContrast: Bool = false) {
+        self.reduceTransparency = reduceTransparency
+        self.increaseContrast = increaseContrast
+    }
+
+    /// Whether either option is on.
+    public var isAnyOn: Bool {
+        reduceTransparency || increaseContrast
+    }
 }
 
 /// Delivers ``SystemEvent``s.
@@ -32,6 +65,12 @@ public enum SystemEvent: Sendable, Equatable, CaseIterable {
 /// by hand.
 @MainActor
 public protocol SystemEventSource: AnyObject {
+    /// The accessibility display options as they are now.
+    ///
+    /// Read at start and after
+    /// ``SystemEvent/accessibilityDisplayOptionsChanged``.
+    var accessibilityDisplayOptions: AccessibilityDisplayOptions { get }
+
     /// Starts delivering events to `handler`, on the main actor.
     ///
     /// - Parameter handler: Called once per event.
@@ -57,6 +96,15 @@ public final class SystemEventObserver: SystemEventSource {
         stop()
     }
 
+    /// Reduce Transparency and Increase Contrast, from `NSWorkspace`.
+    public var accessibilityDisplayOptions: AccessibilityDisplayOptions {
+        let workspace = NSWorkspace.shared
+        return AccessibilityDisplayOptions(
+            reduceTransparency: workspace.accessibilityDisplayShouldReduceTransparency,
+            increaseContrast: workspace.accessibilityDisplayShouldIncreaseContrast
+        )
+    }
+
     /// Starts observing.
     ///
     /// Calling it again replaces the handler.
@@ -77,6 +125,7 @@ public final class SystemEventObserver: SystemEventSource {
             (NSWorkspace.screensDidWakeNotification, .screensDidWake),
             (NSWorkspace.sessionDidBecomeActiveNotification, .sessionDidBecomeActive),
             (NSWorkspace.sessionDidResignActiveNotification, .sessionDidResignActive),
+            (NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, .accessibilityDisplayOptionsChanged),
         ]
         for (name, event) in workspaceEvents {
             observe(workspace, name) { handler(event) }

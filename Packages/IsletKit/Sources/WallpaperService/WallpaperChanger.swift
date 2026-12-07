@@ -62,7 +62,9 @@ public final class WallpaperChanger {
     /// Never delete a processed file listed here, for example when trimming
     /// a cache: a Space that is not visible may still show it, and it is
     /// restored only when that Space becomes visible.
-    public private(set) var entries: [LedgerEntry]
+    public private(set) var entries: [LedgerEntry] {
+        didSet { entryPaths = entries.map { FilePaths($0.processedFile) } }
+    }
     /// Why the ledger from the last run could not be used, if it could not.
     public let ledgerProblem: LedgerProblem?
 
@@ -82,6 +84,12 @@ public final class WallpaperChanger {
     private let store: LedgerStore
     private let processedDirectory: URL
     private let ledgerWentMissing: Bool
+    /// The paths of the entries' processed files, in their order.
+    ///
+    /// Resolved once, because every pass compares each display's
+    /// wallpaper with all entries on the main actor, and the list only
+    /// grows.
+    private var entryPaths: [FilePaths] = []
 
     /// Creates the changer and reads the ledger from the last run.
     ///
@@ -116,6 +124,7 @@ public final class WallpaperChanger {
         store = LedgerStore(url: ledgerURL)
         let ledgerExisted = FileManager.default.fileExists(atPath: ledgerURL.path)
         (entries, ledgerProblem) = store.load()
+        entryPaths = entries.map { FilePaths($0.processedFile) }
         ledgerWentMissing = !ledgerExisted && Self.holdsFiles(processedDirectory)
         if ledgerWentMissing {
             logger.error("Wallpaper ledger missing while processed files exist; they are all kept")
@@ -150,8 +159,9 @@ public final class WallpaperChanger {
         guard let url = image.url, url.isFileURL else {
             return CurrentWallpaper(image: image, kind: .placeholder, original: nil)
         }
-        if isProcessed(url) {
-            return CurrentWallpaper(image: image, kind: .processed, original: entry(for: url)?.original)
+        let entry = entry(for: url)
+        if entry != nil || url.isInside(processedDirectory) {
+            return CurrentWallpaper(image: image, kind: .processed, original: entry?.original)
         }
         if let kind = WallpaperKind.byPath(of: url) {
             return CurrentWallpaper(image: image, kind: kind, original: nil)
@@ -236,7 +246,10 @@ public final class WallpaperChanger {
     /// The original is set with the options the display shows now, not the
     /// recorded ones. They are the same unless the user changed them while
     /// the processed file showed, for example to another placement; that
-    /// choice is kept.
+    /// choice is kept. When the system reports no options at all
+    /// (``WallpaperOptions/isEmpty``), the recorded ones are set: setting
+    /// none would show the original with the system's defaults, which turn
+    /// Fill Screen into Fit to Screen.
     ///
     /// - Parameter display: An attached display.
     /// - Returns: ``RestoreOutcome/restored(_:)`` with the original as
@@ -249,17 +262,22 @@ public final class WallpaperChanger {
     ///   provider's error. The processed file then stays.
     public func restore(_ display: DisplayID) throws -> RestoreOutcome {
         let current = try desktop.desktopImage(for: display)
-        guard let url = current.url, url.isFileURL, isProcessed(url) else {
+        guard let url = current.url, url.isFileURL else {
             return .notOurs
         }
-        guard let original = entry(for: url)?.original else {
+        let entry = entry(for: url)
+        guard entry != nil || url.isInside(processedDirectory) else {
+            return .notOurs
+        }
+        guard let original = entry?.original else {
             throw WallpaperServiceError.unknownOriginal(processedFile: url)
         }
+        let options = current.options.isEmpty ? original.options : current.options
         try fileAccess.withAccess(to: original.url, bookmark: original.bookmark) {
             guard original.url.isReadableRegularFile else {
                 throw WallpaperServiceError.originalUnavailable(original.url)
             }
-            try set(original.url, options: current.options, on: display)
+            try set(original.url, options: options, on: display)
         }
         return .restored(original)
     }
@@ -289,12 +307,15 @@ public final class WallpaperChanger {
         return files.contains { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
     }
 
-    private func isProcessed(_ url: URL) -> Bool {
-        url.isInside(processedDirectory) || entry(for: url) != nil
+    private func entry(for processedFile: URL) -> LedgerEntry? {
+        entryIndex(of: processedFile).map { entries[$0] }
     }
 
-    private func entry(for processedFile: URL) -> LedgerEntry? {
-        entries.first { $0.processedFile.isSameFile(as: processedFile) }
+    /// The index of the processed file's entry: one path resolution for
+    /// the file, none for the entries (``entryPaths``).
+    private func entryIndex(of processedFile: URL) -> Int? {
+        let file = FilePaths(processedFile)
+        return entryPaths.firstIndex { $0.isSameFile(as: file) }
     }
 
     /// Adds the processed file to the ledger and saves it, unless it is
@@ -315,7 +336,7 @@ public final class WallpaperChanger {
         updatingBookmark: Bool
     ) throws {
         var updated = entries
-        if let index = updated.firstIndex(where: { $0.processedFile.isSameFile(as: processedFile) }) {
+        if let index = entryIndex(of: processedFile) {
             let recorded = updated[index].original
             guard recorded.url.isSameFile(as: original.url), recorded.options == original.options else {
                 throw WallpaperServiceError.conflictingOriginal(processedFile: processedFile, recorded: recorded.url)

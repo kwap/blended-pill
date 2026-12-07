@@ -108,7 +108,10 @@ extension DisplayText {
                 explanation: LocalizedStringResource(
                     """
                     This display shows “\(file.lastPathComponent)”, which may not be read without your \
-                    permission, so a black overlay covers the menu bar. Choose that file to allow it.
+                    permission, so a black overlay covers the menu bar. Choose that file to allow it. If System \
+                    Settings changes this display’s picture from a folder or album (Change picture), the baked \
+                    copy of this one picture replaces that rotation, and turning the black menu bar off brings \
+                    back only this picture: choose the folder or album again in System Settings › Wallpaper.
                     """,
                     bundle: #bundle,
                     comment: "Overlay only: the wallpaper file needs permission. The argument is its file name."
@@ -121,8 +124,9 @@ extension DisplayText {
                 summary: overlayOnly,
                 explanation: LocalizedStringResource(
                     """
-                    “\(file.lastPathComponent)” is not a JPEG, PNG or HEIC image, so the black bar cannot be \
-                    baked into it. A black overlay covers the menu bar.
+                    “\(file.lastPathComponent)” is not a JPEG, PNG or HEIC image, or it is damaged, so the black \
+                    bar cannot be baked into it. A black overlay covers the menu bar. It is tried again once the \
+                    file changes.
                     """,
                     bundle: #bundle,
                     comment: "Overlay only: the wallpaper's format is not supported. The argument is its file name."

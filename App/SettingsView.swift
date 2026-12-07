@@ -205,6 +205,15 @@ struct DisplaysPane: View {
                     }
                 }
             }
+            if let hint = text.accessibilityHint {
+                Section {
+                    Label {
+                        Text(hint)
+                    } icon: {
+                        Image(systemName: "accessibility").accessibilityHidden(true)
+                    }
+                }
+            }
             ForEach(text.displays) { display in
                 Section {
                     DisplayRow(display: display, preferences: preferences, actions: actions)
@@ -224,6 +233,17 @@ struct DisplaysPane: View {
                     the same file. Only the file the display shows, with Fill Screen, gets the black bar. \
                     Allowing access does not change your wallpaper; pick wallpapers in System Settings › \
                     Wallpaper.
+                    """
+                )
+                .foregroundStyle(.secondary)
+                // macOS does not tell apps whether a picture is part of a
+                // rotation, so the app cannot avoid it; it can only warn.
+                Text(
+                    """
+                    If System Settings changes a display’s picture from a folder or album (Change picture), \
+                    baking the current picture ends that rotation, and turning the black menu bar off brings \
+                    back only that picture. Choose the folder or album again in System Settings › Wallpaper to \
+                    rotate again.
                     """
                 )
                 .foregroundStyle(.secondary)

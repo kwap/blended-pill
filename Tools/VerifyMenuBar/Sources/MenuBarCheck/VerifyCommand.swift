@@ -85,7 +85,8 @@ public struct VerifyCommand {
 
         Captures the top of each display with a camera housing (screencapture -x -R) and checks:
           strip    the menu bar is #000000 apart from menu titles, status items and the island
-          corners  the corner fillets below it are dark
+          corners  the inner \(innerCorner) pt of each corner fillet below it, next to the screen corner, is dark;
+                   the rest is measured but not checked, as a maximized window's corner may cover it
           text     the menu titles are light, with a contrast of at least 4.5:1
         Prints PASS or FAIL and keeps the captures and the report in DIR/<time>/ (never commit them).
 
@@ -99,6 +100,9 @@ public struct VerifyCommand {
 
         Exit status: 0 PASS, 1 FAIL, 2 cannot check (locked screen, no permission, bad image), 64 usage.
         """
+
+    /// ``Limits/innerCornerRadius`` for the usage text.
+    private static let innerCorner = number(Limits.innerCornerRadius)
 
     /// Points captured below the fillets, so the end of the black shows.
     static let captureMargin = 10.0

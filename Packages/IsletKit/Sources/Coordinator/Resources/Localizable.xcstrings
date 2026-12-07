@@ -62,6 +62,9 @@
     "Putting the original wallpaper back failed, so the copy with the black bar stays for now. It is tried again at the next change, for example when you open the menu, and at the next launch." : {
       "comment" : "A display's original wallpaper could not be restored."
     },
+    "Reduce Transparency or Increase Contrast is on in System Settings › Accessibility › Display. macOS may draw the menu bar differently with these settings, so it may not look fully black. This has not been checked yet. If the bar does not look black, turning them off may help." : {
+      "comment" : "Hint, shown while Reduce Transparency or Increase Contrast is on and the effect is active."
+    },
     "The black bar is baked into a copy of your wallpaper, so the menu bar is black and its text light. Turning the black menu bar off or quitting puts your original wallpaper back on the Space this display shows. Other Spaces get it back when you next visit them while the app runs with the black menu bar off." : {
       "comment" : "Explains the full effect on a display."
     },
@@ -101,10 +104,10 @@
     "This display shows “%@”, a copy baked earlier, but the record of its original is lost, so it can be neither updated nor put back. Choose your wallpaper again in System Settings › Wallpaper." : {
       "comment" : "Overlay only: a baked copy whose original is not recorded. The argument is its file name."
     },
-    "This display shows “%@”, which may not be read without your permission, so a black overlay covers the menu bar. Choose that file to allow it." : {
+    "This display shows “%@”, which may not be read without your permission, so a black overlay covers the menu bar. Choose that file to allow it. If System Settings changes this display’s picture from a folder or album (Change picture), the baked copy of this one picture replaces that rotation, and turning the black menu bar off brings back only this picture: choose the folder or album again in System Settings › Wallpaper." : {
       "comment" : "Overlay only: the wallpaper file needs permission. The argument is its file name."
     },
-    "“%@” is not a JPEG, PNG or HEIC image, so the black bar cannot be baked into it. A black overlay covers the menu bar." : {
+    "“%@” is not a JPEG, PNG or HEIC image, or it is damaged, so the black bar cannot be baked into it. A black overlay covers the menu bar. It is tried again once the file changes." : {
       "comment" : "Overlay only: the wallpaper's format is not supported. The argument is its file name."
     }
   },

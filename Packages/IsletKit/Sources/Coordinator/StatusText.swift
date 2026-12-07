@@ -21,6 +21,13 @@ public struct StatusText: Sendable, Equatable {
     ///
     /// Present when ``CoordinatorStatus/showsLegibilityHint`` is true.
     public var legibilityHint: LocalizedStringResource?
+    /// That Reduce Transparency or Increase Contrast may keep the bar from
+    /// looking black, when one of them is on.
+    ///
+    /// Present when ``CoordinatorStatus/showsAccessibilityHint`` is true.
+    /// A note, not a problem: it does not count for ``needsAttention``,
+    /// because people may need these settings.
+    public var accessibilityHint: LocalizedStringResource?
 
     /// Explains a status.
     ///
@@ -58,6 +65,18 @@ public struct StatusText: Sendable, Equatable {
                 """,
                 bundle: #bundle,
                 comment: "Legibility hint, shown when the menu bar text turned dark over the black bar."
+            )
+            : nil
+        accessibilityHint =
+            status.showsAccessibilityHint
+            ? LocalizedStringResource(
+                """
+                Reduce Transparency or Increase Contrast is on in System Settings › Accessibility › Display. \
+                macOS may draw the menu bar differently with these settings, so it may not look fully black. \
+                This has not been checked yet. If the bar does not look black, turning them off may help.
+                """,
+                bundle: #bundle,
+                comment: "Hint, shown while Reduce Transparency or Increase Contrast is on and the effect is active."
             )
             : nil
     }

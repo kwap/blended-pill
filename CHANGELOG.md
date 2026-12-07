@@ -92,6 +92,32 @@ project uses [Semantic Versioning](https://semver.org/).
 - `ScreenMetrics.name` and `DisplayStatus.name`: the display's name.
   `PreferencesModel.chosenWallpaper(forDisplay:)`: where the chosen file
   is now.
+- `make verify` and `Tools/verify-menubar`: captures the top of each
+  display with a camera housing and checks with pixels that the menu bar
+  is #000000 apart from menu titles, status items and the island, that
+  the corner fillets are dark and that the menu text is light at 4.5:1 or
+  more. Prints PASS or FAIL and keeps the evidence in the ignored
+  `build/verify/`. `--image` checks a saved capture; its tests use
+  generated PNGs and run in `make test`.
+- `make archive-mas` and `make archive-direct` (`Tools/archive`): Mac
+  App Store archive and signed `.pkg`; Developer ID export, DMG,
+  notarization with a `notarytool` keychain profile (`NOTARY_PROFILE`),
+  stapling and a Gatekeeper check. Both take `TEAM_ID`, stop with a
+  clear message when a credential is missing, build without
+  `get-task-allow`, and check the signature, hardened runtime, identity,
+  entitlements and private API use of the app that ships. `DRY_RUN=1`
+  does the same ad-hoc signed, without credentials. Self-tests run in
+  `make test`.
+- `make coverage`: IsletKit line coverage of the package sources
+  (90.8 %).
+- The Info.plist declares no non-exempt encryption
+  (`ITSAppUsesNonExemptEncryption`), so App Store Connect does not ask
+  for every build.
+- `Tools/wallpaper-info`: prints each display's wallpaper file and
+  placement, read-only, for manual tests.
+- `docs/TESTING.md` (automated checks and a short check on a real Mac),
+  `docs/APP_STORE.md` (listing draft, review notes, price suggestion,
+  what the owner still has to provide) and `PRIVACY.md`.
 - First-run window: what the app replaces and restores, the Spaces
   limit, the overlay-only cases, file access, and a button that turns
   the black menu bar on (ADR 0009).
@@ -99,6 +125,10 @@ project uses [Semantic Versioning](https://semver.org/).
   `SMAppService`, with a link to the Login Items settings while macOS
   waits for approval. Off until the user turns it on.
 - App icon, drawn by `Tools/make-app-icon.swift`.
+- Settings › Displays notes that the bar may not look black while Reduce
+  Transparency or Increase Contrast is on (not checked on screen yet).
+  The coordinator reads both at start and on
+  `NSWorkspace.accessibilityDisplayOptionsDidChangeNotification`.
 
 ### Changed
 
@@ -112,16 +142,51 @@ project uses [Semantic Versioning](https://semver.org/).
   failures.
 - The black menu bar is off until the user turns it on, so a new install
   changes no wallpaper before the first-run window is confirmed.
+- README: why, install and uninstall, release builds, the gray bar over
+  bright Apple wallpapers, the extra black below the menu bar for HEIC
+  and JPEG wallpapers, and a longer FAQ.
+- A change of only the corner radius or the safety margin waits until
+  the user stops stepping (1 to 2 seconds) before the overlay and the
+  bakes change, so stepping through values bakes once instead of once
+  per step. Recorded baked copies are never deleted; the README says
+  they accumulate.
+- The file access text (Settings › Displays and a display that needs
+  access) and the README warn that baking a picture System Settings
+  rotates from a folder or album ends the rotation, and that restoring
+  brings back only that picture. macOS does not tell apps about a
+  rotation, and what `desktopImageURL(for:)` returns for one has not been
+  checked.
+- Real `make archive-mas` and `make archive-direct` runs write to the
+  ignored `dist/` instead of `build/archive/`, so `make clean` no longer
+  deletes release archives and their debug symbols. Dry runs stay in
+  `build/archive/dry-run/`.
+- `make archive-direct` signs the DMG by the SHA-1 of the app's leaf
+  certificate instead of the certificate's name, which can match an old
+  and a renewed certificate. When the key is not in the keychain, it
+  says how to get the Developer ID Application certificate.
+- `docs/TESTING.md` says the effect off or quit restores the Space each
+  display shows, not every Space. `PRIVACY.md` mentions the
+  security-scoped bookmarks to the originals that the record keeps.
 
 ### Fixed
 
 - Re-applying over a baked wallpaper no longer replaces the bookmark the
   ledger recorded for the original.
-  multi-frame files.
-- `make verify` and `Tools/verify-menubar`: captures the top of each
-  display with a camera housing and checks with pixels that the menu bar
-  is #000000 apart from menu titles, status items and the island, that
-  the corner fillets are dark and that the menu text is light at 4.5:1 or
-  more. Prints PASS or FAIL and keeps the evidence in the ignored
-  `build/verify/`. `--image` checks a saved capture; its tests use
-  generated PNGs and run in `make test`.
+- A wallpaper that cannot be baked because of the file itself (an
+  unsupported format, a frame that does not decode) is no longer baked
+  again at every wake, display change or menu opening, only once its
+  size or modification date changed. A screen parameter notification
+  retries failures only when the displays changed. The privacy manifest
+  declares the file timestamp API this reads (`3B52.1`).
+- When macOS reports no wallpaper options for a baked wallpaper, the
+  recorded placement of the original is used: the display stays baked,
+  and restoring keeps Fill Screen instead of falling back to Fit to
+  Screen.
+- `verify-menubar` no longer fails the corner check under a maximized
+  window. The window's rounded corner (about 16.6 pt) is smaller than
+  the 28 pt fill, so window pixels sat where the check wanted dark ones.
+  Now the inner 15 pt next to each screen corner must be dark. The rest
+  of the fillet is measured but not checked ("rest of the fillet
+  38.0 % dark, not checked (a window's corner may cover it)"), so a fill
+  smaller than `--fillet-radius` but at least about 14 pt (at 2x) is no
+  longer caught.

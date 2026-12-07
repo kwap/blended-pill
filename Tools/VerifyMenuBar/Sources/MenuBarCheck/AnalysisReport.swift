@@ -33,19 +33,27 @@ extension MenuBarAnalysis {
             return "corners  SKIP  fillet radius 0"
         }
         let sides = corners.map { corner in
-            var text = "\(corner.side.rawValue) \(percent(corner.darkShare)) dark"
-            if !corner.passed, let pixel = corner.brightest {
-                text += " (brightest \(pixel.color) at \(position(pixel)))"
+            let hasRest = corner.innerRadius < layout.filletRadius
+            var text =
+                "\(corner.side.rawValue): \(hasRest ? "inner \(number(corner.innerRadius)) pt" : "whole fillet") "
+                + "\(percent(corner.inner.darkShare)) dark"
+            if !corner.passed, let pixel = corner.inner.brightest {
+                text += ", brightest \(pixel.color) at \(position(pixel))"
+            } else if corner.passed, hasRest {
+                text += ", rest of the fillet \(percent(corner.rest.darkShare)) dark"
+                if !corner.rest.isDark {
+                    text += ", not checked (a window's corner may cover it)"
+                }
             }
             return text
         }
         let passed = corners.allSatisfy(\.passed)
         let dark = "channels <= \(Limits.cornerDarkMaximum), min \(percent(Limits.minimumCornerDarkShare, digits: 0))"
         var line =
-            "corners  \(Self.verdict(passed))  \(sides.joined(separator: ", ")) "
-            + "of the \(number(layout.filletRadius)) pt fillets (dark: \(dark))"
+            "corners  \(Self.verdict(passed))  \(sides.joined(separator: "; ")) "
+            + "(\(number(layout.filletRadius)) pt fillets, dark: \(dark))"
         if !passed {
-            line += "; a window or desktop icon over a corner also fails this"
+            line += "; a desktop icon, or a window with a smaller corner, in the screen corner also fails this"
         }
         return line
     }

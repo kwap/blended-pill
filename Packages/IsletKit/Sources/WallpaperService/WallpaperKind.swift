@@ -73,6 +73,32 @@ public enum WallpaperKind: String, Sendable, Equatable, CaseIterable {
     }
 }
 
+/// A file URL's path, standardized and with symlinks resolved, worked out
+/// once.
+///
+/// Resolving symlinks reads the file system. Keep one of these for a path
+/// that is compared often, such as a ledger entry's processed file.
+struct FilePaths {
+    /// The standardized path.
+    let standardized: String
+    /// The standardized path with symlinks resolved.
+    let resolved: String
+
+    /// Works out both paths of a file URL.
+    ///
+    /// - Parameter url: A file URL.
+    init(_ url: URL) {
+        let standardizedURL = url.standardizedFileURL
+        standardized = standardizedURL.path
+        resolved = standardizedURL.resolvingSymlinksInPath().path
+    }
+
+    /// Whether both name the same file, as `URL.isSameFile(as:)` decides.
+    func isSameFile(as other: FilePaths) -> Bool {
+        standardized == other.standardized || resolved == other.resolved
+    }
+}
+
 extension URL {
     /// Whether two file URLs name the same file, comparing standardized
     /// paths and paths with symlinks resolved.

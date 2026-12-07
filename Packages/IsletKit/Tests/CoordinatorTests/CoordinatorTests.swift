@@ -141,63 +141,6 @@ struct CoordinatorTests {
         #expect(!FileManager.default.isReadableFile(atPath: beach.path))
     }
 
-    @Test("A file the baker cannot read as an image is reported, not retried, and retried on refresh")
-    func unsupported() async throws {
-        let rig = try Rig()
-        let scan = try rig.folder.picture("Scan.tiff")
-        rig.desktop.attach(builtIn, showing: scan)
-        await rig.baker.fail(with: .unsupportedFormat("TIFF"))
-
-        let coordinator = await rig.started()
-        rig.events.send(.activeSpaceChanged)
-        await coordinator.settle()
-
-        #expect(coordinator.state(of: builtIn) == .overlayOnly(.unsupportedFile(scan)))
-        #expect(await rig.baker.calls.count == 1)
-
-        await rig.baker.fail(with: nil)
-        coordinator.refresh()
-        await coordinator.settle()
-
-        #expect(coordinator.state(of: builtIn) == .baked)
-        #expect(await rig.baker.calls.count == 2)
-    }
-
-    @Test(
-        "A failure is retried after waking, a returning session or a screen change",
-        arguments: [SystemEvent.systemDidWake, .screensDidWake, .sessionDidBecomeActive, .screenParametersChanged])
-    func retryOnEvent(event: SystemEvent) async throws {
-        let rig = try Rig()
-        let dunes = try rig.folder.picture("Dunes.heic")
-        rig.desktop.attach(builtIn, showing: dunes)
-        await rig.baker.fail(with: .sourceNotReadable(dunes))
-        let coordinator = await rig.started()
-        #expect(coordinator.state(of: builtIn) == .overlayOnly(.needsFileAccess(dunes)))
-
-        await rig.baker.fail(with: nil)
-        rig.events.send(event)
-        await coordinator.settle()
-
-        #expect(coordinator.state(of: builtIn) == .baked)
-        #expect(await rig.baker.calls.count == 2)
-    }
-
-    @Test("A failed set is reported and the original stays")
-    func setFails() async throws {
-        let rig = try Rig()
-        let dunes = try rig.folder.picture("Dunes.heic")
-        rig.desktop.attach(builtIn, showing: dunes)
-        rig.desktop.refusesSets = true
-
-        let coordinator = await rig.started()
-
-        guard case .overlayOnly(.failed) = coordinator.state(of: builtIn) else {
-            Issue.record("Expected a failure, got \(String(describing: coordinator.state(of: builtIn)))")
-            return
-        }
-        #expect(rig.desktop.shown(on: builtIn)?.url == dunes)
-    }
-
     @Test("Copies of one picture, and one picture with two fill colors, get files of their own")
     func distinctFiles() async throws {
         let rig = try Rig()
@@ -285,6 +228,31 @@ struct CoordinatorTests {
         coordinator.refresh()
         await coordinator.settle()
         #expect(!coordinator.status.showsLegibilityHint)
+    }
+
+    @Test("Reduce Transparency and Increase Contrast are read at start and on change, while the effect is on")
+    func accessibilityDisplayOptions() async throws {
+        let rig = try Rig()
+        rig.desktop.attach(builtIn, showing: URL(filePath: "/Users/someone/Movies/Beach.mov"))
+        rig.events.accessibilityDisplayOptions = AccessibilityDisplayOptions(reduceTransparency: true)
+        let coordinator = await rig.started()
+        #expect(coordinator.status.showsAccessibilityHint)
+
+        let passes = coordinator.passCount
+        rig.events.accessibilityDisplayOptions = AccessibilityDisplayOptions()
+        rig.events.send(.accessibilityDisplayOptionsChanged)
+        await coordinator.settle()
+        #expect(!coordinator.status.showsAccessibilityHint)
+        #expect(coordinator.passCount == passes)  // the black does not depend on them
+
+        rig.events.accessibilityDisplayOptions = AccessibilityDisplayOptions(increaseContrast: true)
+        rig.events.send(.accessibilityDisplayOptionsChanged)
+        #expect(coordinator.status.showsAccessibilityHint)
+
+        rig.preferences.preferences.isEnabled = false
+        await coordinator.settle()
+        #expect(coordinator.status.accessibilityDisplayOptions.increaseContrast)
+        #expect(!coordinator.status.showsAccessibilityHint)
     }
 
     @Test("The status item appearance maps to the menu bar text color")
