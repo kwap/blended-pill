@@ -21,8 +21,7 @@ The goal is at least 80 % line coverage of IsletKit (KICKOFF section 8).
 lines of `Packages/IsletKit/Sources` over all six test bundles; tests and
 dependencies are left out. The full report goes to `build/coverage.txt`.
 
-Measured on 2026-12-03 (branch `feat/release-prep` with `main` at
-`220b9d3` merged), Xcode 27.2:
+Measured on 2026-12-03, Xcode 27.2:
 
 | Module | Lines | Not run | Line coverage |
 | --- | ---: | ---: | ---: |

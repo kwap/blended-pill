@@ -49,6 +49,7 @@ In short:
 | `Tools/` | `check-private-api` and `archive` (the distribution builds), with self-tests in `Tools/tests/`; `verify-menubar`, a wrapper around the Swift package in `Tools/VerifyMenuBar/` (with its own tests); `wallpaper-info`, a read-only report of each display's wallpaper for manual tests; and `make-app-icon.swift`, which draws the committed icon PNGs (ADR 0009). |
 | `docs/` | This file, ADRs, the testing guide (`TESTING.md`), the App Store listing draft (`APP_STORE.md`), progress log, kickoff brief. |
 | `PRIVACY.md` | The privacy statement. |
+| `index.html`, `fonts/`, `.nojekyll` | The project website, for https://kwap.io/blended-pill/ (GitHub Pages from the default branch). One hand-written page with no build step and no external requests. The fonts are under the SIL Open Font License; the license texts are next to them. |
 | `project.yml` | XcodeGen spec. The `.xcodeproj` is generated and never committed. |
 | `Makefile` | `bootstrap`, `generate`, `build`, `strings`, `test`, `coverage`, `lint`, `format`, `verify`, `archive-mas`, `archive-direct`, `clean`. |
 

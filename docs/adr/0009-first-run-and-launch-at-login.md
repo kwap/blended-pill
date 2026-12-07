@@ -77,9 +77,15 @@ Status: Accepted (2026-12-03)
    `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon`. The ten PNGs (16 to
    512 pt at 1x and 2x) are drawn by `Tools/make-app-icon.swift` and
    committed, so a build never runs the script. The drawing follows the
-   macOS icon grid (an 824 px rounded square on 1024 px): a wallpaper
-   gradient, a black menu bar with the concave corner fills, and the
-   camera housing as a black pill in the bar with a faint rim.
+   macOS icon grid (an 824 px rounded square on 1024 px): the top of a
+   screen with the app on. A black menu bar hides the camera housing,
+   which only a faint blue tint around it gives away; below it the
+   wallpaper with the rounded corners the app draws under the bar; and a
+   hairline edge that keeps the black top visible on dark backgrounds.
+   The wallpaper is the website demo's in a simpler form: a sky from
+   blue to magenta over two dark ridges, in Tokyo Night ("night")
+   colours. The website (`index.html`, hero and favicon) shows the same
+   icon in SVG.
 
 ## Consequences
 

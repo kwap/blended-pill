@@ -129,6 +129,9 @@ project uses [Semantic Versioning](https://semver.org/).
   Transparency or Increase Contrast is on (not checked on screen yet).
   The coordinator reads both at start and on
   `NSWorkspace.accessibilityDisplayOptionsDidChangeNotification`.
+- Project website for https://kwap.io/blended-pill/: `index.html`, its
+  fonts with their licenses in `fonts/`, and `.nojekyll` for GitHub
+  Pages. The README links to it.
 
 ### Changed
 

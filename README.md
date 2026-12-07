@@ -3,6 +3,8 @@
 Blended Pill makes the menu bar solid black on Macs with a Dynamic Island
 camera cutout, so the black pill blends into one continuous black bar.
 
+Website: [kwap.io/blended-pill](https://kwap.io/blended-pill/)
+
 > **Status: pre-release.** The app applies the effect, restores your
 > wallpaper, and has its menu and Settings window. It passed a first short
 > check on a real screen on 2026-12-07. There is no signed download yet.

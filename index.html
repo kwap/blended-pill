@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blended Pill · Black menu bar for the island</title>
+<meta name="description" content="Blended Pill makes the menu bar solid black on Macs with the camera housing, so the black pill blends into one continuous bar. For macOS 27.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='100 100 824 824'%3E%3Cdefs%3E%3ClinearGradient id='w' gradientUnits='userSpaceOnUse' x1='0' y1='430' x2='0' y2='924'%3E%3Cstop offset='0' stop-color='%237aa2f7'/%3E%3Cstop offset='.5' stop-color='%23bb9af7'/%3E%3Cstop offset='1' stop-color='%23f7768e'/%3E%3C/linearGradient%3E%3CclipPath id='b'%3E%3Crect x='100' y='100' width='824' height='824' rx='185'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg clip-path='url(%23b)'%3E%3Crect x='100' y='430' width='824' height='494' fill='url(%23w)'/%3E%3Cpolygon points='100,759.4 257.9,657.3 628.6,782.5 924,677 924,924 100,924' fill='%233d59a1'/%3E%3Cpolygon points='100,838.5 367.7,802.2 683.5,864.8 924,833.5 924,924 100,924' fill='%23292e42'/%3E%3Crect x='100' y='100' width='824' height='330'/%3E%3Cpath d='M100 427H196V430C142.98 430 100 472.98 100 526ZM924 427H828V430C881.02 430 924 472.98 924 526Z'/%3E%3Cg fill='none' stroke='%237aa2f7'%3E%3Crect x='348' y='188' width='328' height='168' rx='84' stroke-opacity='.04' stroke-width='60'/%3E%3Crect x='348' y='188' width='328' height='168' rx='84' stroke-opacity='.05' stroke-width='40'/%3E%3Crect x='348' y='188' width='328' height='168' rx='84' stroke-opacity='.08' stroke-width='24'/%3E%3Crect x='348' y='188' width='328' height='168' rx='84' stroke-opacity='.12' stroke-width='12'/%3E%3C/g%3E%3Crect x='348' y='188' width='328' height='168' rx='84' stroke='%237aa2f7' stroke-opacity='.34' stroke-width='4'/%3E%3Ccircle cx='592' cy='272' r='24' fill='%23394b70' fill-opacity='.5'/%3E%3Ccircle cx='598.5' cy='263.5' r='6.5' fill='%233d59a1'/%3E%3Crect x='102' y='102' width='820' height='820' rx='183' fill='none' stroke='%23c0caf5' stroke-opacity='.18' stroke-width='4'/%3E%3C/g%3E%3C/svg%3E">
+<script>
+  // The page is light unless the visitor chose dark with the switch.
+  // Done before the page is drawn, so it never flashes.
+  try {
+    var saved = localStorage.getItem("theme");
+    if (saved === "light" || saved === "dark") document.documentElement.setAttribute("data-theme", saved);
+  } catch (e) {}
+</script>
+<style>
+  /* The fonts are served from this site. Their licenses are in the fonts folder. */
+  @font-face {
+    font-family: "Bricolage Grotesque";
+    font-weight: 500 800;
+    font-stretch: 75% 100%;
+    font-display: swap;
+    src: url("fonts/BricolageGrotesque.woff2") format("woff2");
+  }
+  @font-face {
+    font-family: "IBM Plex Mono";
+    font-weight: 500;
+    font-display: swap;
+    src: url("fonts/IBMPlexMono-Medium.woff2") format("woff2");
+  }
+
+  :root {
+    --bg: #f1eee6;
+    --ink: #0d0d0d;
+    --dim: #57544c;
+    --line: #cbc7ba;
+    --soft: #e3dfd3;
+    --accent: #4b2ff2;
+    --on-accent: #ffffff;
+    --rule: 3px;   /* the thickness of the rules */
+    --edge: 18px;  /* the space between the menu and the rule under it */
+    --pad: 28px;   /* the page's side margins */
+  }
+  :root[data-theme="dark"] { --bg: #0d0d0d; --ink: #f1eee6; --dim: #a5a299; --line: #3a3934; --soft: #22211e; --accent: #cdfa3c; --on-accent: #0d0d0d; }
+
+  /* Blocks of commands use the colours of the Tokyo Night theme: its light variant on the light page and its
+     dark one on the dark page. */
+  :root {
+    --t-bg: #e6e7ed; --t-bar: #d6d8df; --t-fg: #343b59; --t-comment: #6c6e75; --t-command: #2959aa;
+    --t-keyword: #65359d; --t-option: #8f5e15; --t-string: #385f0d; --t-variable: #8c4351; --t-operator: #006c86;
+  }
+  :root[data-theme="dark"] {
+    --t-bg: #1a1b26; --t-bar: #16161e; --t-fg: #a9b1d6; --t-comment: #646e9c; --t-command: #7aa2f7;
+    --t-keyword: #bb9af7; --t-option: #e0af68; --t-string: #9ece6a; --t-variable: #f7768e; --t-operator: #89ddff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 18px; scroll-behavior: smooth; scroll-padding-top: 20px; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Bricolage Grotesque", system-ui, sans-serif;
+    font-weight: 500;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    transition: background 0.25s, color 0.25s;
+  }
+  a { color: inherit; }
+  .page { max-width: 1280px; margin: 0 auto; padding: 0 var(--pad) 64px; }
+
+  /* Heavy narrow capitals */
+  .name, .lede, .go, h2, h3 {
+    font-weight: 800;
+    font-stretch: 75%;
+    text-transform: uppercase;
+    letter-spacing: 0.005em;
+    word-spacing: 0.08em;
+    line-height: 0.88;
+  }
+  /* Labels */
+  .bar, .roles, .contents, h2 span, h4, .steps b, .chips, .termbar, .facts dt, .box, .demo-label, footer a {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 0.72rem;
+    font-weight: 500;
+    font-stretch: 100%;
+    letter-spacing: 0.12em;
+    word-spacing: 0;
+    text-transform: uppercase;
+    line-height: 1.5;
+  }
+
+  /* Top bar */
+  .bar { display: flex; justify-content: space-between; align-items: center; padding: var(--edge) 0; border-bottom: var(--rule) solid var(--ink); }
+  .bar a { text-decoration: none; }
+  .bar a:hover { text-decoration: underline; }
+  .bar nav { display: flex; gap: 26px; align-items: center; }
+  .switch { font: inherit; letter-spacing: inherit; text-transform: inherit; background: var(--ink); color: var(--bg); border: 0; padding: 8px 12px; cursor: pointer; }
+  .switch:hover { background: var(--accent); color: var(--on-accent); }
+
+  /* Hero: the name as a tag; under it the icon beside a very large sentence; then how to get it.
+     cqw is 1% of the hero's width. */
+  .hero { container-type: inline-size; padding-top: 36px; }
+  .tagrow { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; }
+  .name { background: var(--accent); color: var(--on-accent); font-size: 1.5rem; line-height: 1; padding: 7px 12px 8px; }
+  .roles { color: var(--dim); }
+  /* The icon is as tall as the letters of the two lines, and the sentence takes the rest of the width.
+     --size is the sentence's font size: the hero's width, less the gap, shared between the first line
+     (5.73 times the font size wide) and the icon (1.5 times). */
+  .duo {
+    --gap: 36px;
+    --size: min(12.5vw, 168px);  /* for browsers that do not know cqw */
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: var(--gap);
+    margin-top: 30px;
+  }
+  @supports (width: 1cqw) { .duo { --size: min((100cqw - var(--gap)) / 7.3, 199px); } }
+  .duo svg { display: block; width: calc(var(--size) * 1.5); height: calc(var(--size) * 1.5); }
+  .lede {
+    font-size: var(--size);
+    font-optical-sizing: none;  /* one drawing of the letters at every size, which keeps that width true */
+    line-height: 0.84;
+    white-space: nowrap;
+  }
+  .lede em { display: block; font-style: normal; color: var(--accent); }
+  .act {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px 30px;
+    margin-top: 40px;
+    padding: 20px 0;
+    border-top: var(--rule) solid var(--ink);
+    border-bottom: var(--rule) solid var(--ink);
+  }
+  .go { display: inline-flex; gap: 12px; flex: none; text-decoration: none; background: var(--ink); color: var(--bg); font-size: 1.6rem; line-height: 1; padding: 18px 24px 20px; transition: background 0.15s, color 0.15s; }
+  .go:hover { background: var(--accent); color: var(--on-accent); }
+  .lines { flex: 1 1 22em; font-size: 1.05rem; line-height: 1.45; }
+  .lines p + p { margin-top: 4px; }
+
+  /* Links drawn as boxes: the contents list, and the links to GitHub */
+  .contents { margin-top: 20px; }
+  .contents ol { list-style: none; display: flex; flex-wrap: wrap; gap: 10px; }
+  .contents a, .box { display: inline-block; text-decoration: none; border: var(--rule) solid var(--ink); padding: 7px 12px; }
+  .box.full { background: var(--ink); color: var(--bg); }
+  .contents a:hover, .box:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+  /* Sections: a numbered heading on a thick rule */
+  main h2 { display: flex; align-items: baseline; gap: 14px; margin: 80px 0 24px; padding-bottom: 12px; border-bottom: var(--rule) solid var(--ink); font-size: 1.6rem; line-height: 1; }
+  main h2 span { color: var(--dim); }
+  main > section > h3 { font-size: 1.35rem; margin: 40px 0 12px; }
+  main h2 + h3 { margin-top: 0; }
+  h4 { color: var(--dim); margin: 22px 0 8px; }
+  main section > p { max-width: 68ch; margin-bottom: 16px; }
+  main p a { text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  main p a:hover { color: var(--accent); }
+  code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.84em; font-variant-ligatures: none; background: var(--soft); padding: 0.12em 0.4em; }
+
+  /* The demo: the top of a Mac screen under one switch. The switch is a checkbox, so it works without a script,
+     with the keyboard and with a screen reader; turning it on fades in the black menu bar. The drawing keeps its
+     own colours in both looks of the page, because it shows a screen, and fades into the page at the bottom. */
+  .demo { position: relative; margin-top: 56px; }
+  .demo-toggle { position: absolute; top: 0; left: 50%; width: 1px; height: 1px; margin: 0; opacity: 0; }
+  .demo-label { display: flex; justify-content: center; align-items: center; gap: 14px; font-size: 0.8rem; cursor: pointer; user-select: none; }
+  .knob { position: relative; width: 58px; height: 32px; border: var(--rule) solid var(--ink); background: var(--bg); transition: background 0.3s; }
+  .knob::after { content: ""; position: absolute; top: 4px; left: 4px; width: 18px; height: 18px; background: var(--ink); transition: transform 0.3s, background 0.3s; }
+  .demo-label:hover .knob { border-color: var(--accent); }
+  .demo-toggle:checked + .demo-label .knob { background: var(--ink); }
+  .demo-toggle:checked + .demo-label .knob::after { transform: translateX(26px); background: var(--bg); }
+  .demo-toggle:focus-visible + .demo-label .knob { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .screen {
+    container-type: inline-size;
+    display: flex;
+    justify-content: center;
+    margin-top: 24px;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 98%);
+    mask-image: linear-gradient(to bottom, #000 82%, transparent 98%);
+  }
+  .screen .on { opacity: 0; transition: opacity 0.3s ease; }
+  .demo-toggle:checked ~ .screen .on { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) {
+    .knob, .knob::after, .screen .on { transition: none; }
+  }
+  /* The drawing is 1600 units wide. Where the page is narrower than 960 px (0.6 of that), it keeps that size,
+     so the text stays readable, and shows the middle of the screen. The menu content then follows the visible
+     edges (one unit is 1600 / 960 px, so half the visible width is 83.333cqw in units), and where the page is
+     narrower still, some of it is left out. Below 358 px the drawing shrinks again, so the island and its
+     neighbours keep their place. */
+  .screen svg { display: block; flex: none; width: max(100%, min(960px, 268cqw)); height: auto; }
+  .screen .m-left { transform: translateX(clamp(0px, 770px - 83.333cqw, 471px)); }
+  .screen .m-icons, .screen .m-sliders, .screen .m-clock { transform: translateX(clamp(-471px, 83.333cqw - 770px, 0px)); }
+  @container (max-width: 660px) {
+    .screen .m-more, .screen .m-sliders { display: none; }
+    .screen .m-icons { transform: translateX(clamp(-431px, 83.333cqw - 730px, 40px)); }
+  }
+
+  /* How it works: four tiles. Each word hangs a fixed distance from the top, so the four line up. */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 20px; }
+  .steps article { min-height: 230px; padding: 18px 20px 20px; background: var(--ink); color: var(--bg); border: var(--rule) solid var(--ink); }
+  .steps article:nth-child(even) { background: var(--bg); color: var(--ink); }
+  .steps article:last-child { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .steps b { display: block; }
+  .steps h3 { font-size: 2.4rem; margin-top: 72px; }
+  .steps p { font-size: 0.9rem; line-height: 1.4; margin-top: 8px; }
+
+  /* Features: three columns divided by rules */
+  .trio { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 20px; }
+  .trio article { padding: 4px 24px 6px 0; margin-right: 24px; border-right: var(--rule) solid var(--ink); }
+  .trio article:last-child { border-right: 0; margin-right: 0; padding-right: 0; }
+  .trio h3 { font-size: 2.5rem; }
+  .trio p { margin-top: 12px; }
+
+  /* Short items in boxes: what you need */
+  .chips { list-style: none; display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+  .chips li { border: var(--rule) solid var(--ink); padding: 7px 12px; }
+
+  /* A block of commands. The script at the end of the page puts each one in a "terminal" with a bar on top. */
+  pre {
+    max-width: 52rem;
+    margin-bottom: 16px;
+    border: var(--rule) solid var(--ink);
+    background: var(--t-bg);
+    color: var(--t-fg);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 0.8rem;
+    font-variant-ligatures: none;
+    line-height: 1.6;
+    padding: 14px 18px;
+    overflow-x: auto;
+  }
+  .terminal { max-width: 52rem; margin-bottom: 16px; border: var(--rule) solid var(--ink); background: var(--t-bg); }
+  .terminal pre { max-width: none; margin: 0; border: 0; }
+  .termbar { display: flex; justify-content: space-between; align-items: center; padding: 6px 6px 6px 14px; background: var(--t-bar); color: var(--t-comment); }
+  .copy { font: inherit; letter-spacing: inherit; text-transform: inherit; background: var(--t-command); color: var(--t-bg); border: 0; padding: 5px 10px; cursor: pointer; }
+  .copy:hover { background: var(--t-fg); }
+  .t-comment { color: var(--t-comment); }
+  .t-command { color: var(--t-command); }
+  .t-keyword { color: var(--t-keyword); }
+  .t-option { color: var(--t-option); }
+  .t-string { color: var(--t-string); }
+  .t-variable { color: var(--t-variable); }
+  .t-operator { color: var(--t-operator); }
+
+  /* About: small facts */
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 32px; margin-bottom: 24px; }
+  .facts div { padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .facts dt { color: var(--dim); }
+  .facts dd { font-size: 1.05rem; }
+
+  footer { margin-top: 88px; padding-top: 18px; border-top: var(--rule) solid var(--ink); display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px 24px; font-size: 0.8rem; color: var(--dim); }
+  footer a { color: var(--ink); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+
+  @media (max-width: 860px) {
+    html { font-size: 17px; }
+    :root { --pad: 16px; }
+    .page { padding-bottom: 48px; }
+    .bar nav { gap: 14px; }
+    .hero { padding-top: 26px; }
+    .duo { --gap: 16px; margin-top: 22px; }
+    .act { margin-top: 28px; }
+    .go { font-size: 1.35rem; }
+    main h2 { margin-top: 60px; }
+    .steps { grid-template-columns: 1fr 1fr; }
+    .steps article { min-height: 190px; }
+    .steps h3 { font-size: 2rem; margin-top: 44px; }
+    .trio { grid-template-columns: 1fr; }
+    .trio article { border-right: 0; margin-right: 0; padding: 20px 0; border-bottom: var(--rule) solid var(--ink); }
+    .trio article:first-child { padding-top: 0; }
+    .trio article:last-child { border-bottom: 0; }
+    .facts { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="bar">
+    <a href="https://kwap.io/">kwap.io</a>
+    <nav>
+      <a href="https://github.com/kwap/blended-pill">Code</a>
+      <button class="switch" id="switch" type="button" aria-label="Switch between light and dark">dark</button>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div class="tagrow">
+      <h1 class="name">Blended Pill</h1>
+      <p class="roles">Pre-release · macOS 27 · Swift · GPLv3</p>
+    </div>
+    <div class="duo">
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824"><defs><linearGradient id="icon-wallpaper" gradientUnits="userSpaceOnUse" x1="0" y1="430" x2="0" y2="924"><stop offset="0" stop-color="#7aa2f7"/><stop offset=".5" stop-color="#bb9af7"/><stop offset="1" stop-color="#f7768e"/></linearGradient><clipPath id="icon-body"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath></defs><g clip-path="url(#icon-body)"><rect x="100" y="430" width="824" height="494" fill="url(#icon-wallpaper)"/><polygon points="100,759.4 257.9,657.3 628.6,782.5 924,677 924,924 100,924" fill="#3d59a1"/><polygon points="100,838.5 367.7,802.2 683.5,864.8 924,833.5 924,924 100,924" fill="#292e42"/><rect x="100" y="100" width="824" height="330"/><path d="M100 427H196V430C142.98 430 100 472.98 100 526ZM924 427H828V430C881.02 430 924 472.98 924 526Z"/><g fill="none" stroke="#7aa2f7"><rect x="348" y="188" width="328" height="168" rx="84" stroke-opacity=".04" stroke-width="60"/><rect x="348" y="188" width="328" height="168" rx="84" stroke-opacity=".05" stroke-width="40"/><rect x="348" y="188" width="328" height="168" rx="84" stroke-opacity=".08" stroke-width="24"/><rect x="348" y="188" width="328" height="168" rx="84" stroke-opacity=".12" stroke-width="12"/></g><rect x="348" y="188" width="328" height="168" rx="84" stroke="#7aa2f7" stroke-opacity=".34" stroke-width="4"/><circle cx="592" cy="272" r="24" fill="#394b70" fill-opacity=".5"/><circle cx="598.5" cy="263.5" r="6.5" fill="#3d59a1"/><rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#c0caf5" stroke-opacity=".18" stroke-width="4"/></g></svg>
+      <p class="lede">Black menu bar <em>for the island.</em></p>
+    </div>
+    <div class="act">
+      <a class="go" href="#build">Build it <span aria-hidden="true">→</span></a>
+      <div class="lines">
+        <p>Blended Pill makes the menu bar solid black on Macs with the camera housing, so the black pill in the middle blends into one continuous bar.</p>
+        <p>There is no download yet. You build it from the source with Xcode.</p>
+      </div>
+    </div>
+  </section>
+
+  <nav class="contents" aria-label="Contents">
+    <ol>
+      <li><a href="#how-it-works">How it works</a></li>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#build">Build it</a></li>
+      <li><a href="#about">About</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+  <div class="demo">
+    <input class="demo-toggle" type="checkbox" id="demo-toggle" role="switch">
+    <label class="demo-label" for="demo-toggle"><span class="knob" aria-hidden="true"></span>Black menu bar</label>
+    <div class="screen"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 480" role="img" aria-label="The top of a Mac screen, with the camera housing in the middle of the menu bar"><defs><linearGradient id="demo-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7aa2f7"/><stop offset=".5" stop-color="#bb9af7"/><stop offset="1" stop-color="#f7768e"/></linearGradient><clipPath id="demo-screen"><path d="M30 480 V54 A26 26 0 0 1 56 28 H1544 A26 26 0 0 1 1570 54 V480 Z"/></clipPath><clipPath id="demo-frame"><rect width="1600" height="476"/></clipPath></defs><g clip-path="url(#demo-frame)"><path d="M0 480 V60 A60 60 0 0 1 60 0 H1540 A60 60 0 0 1 1600 60 V480 Z" fill="#0c0e14" stroke="#292e42" stroke-width="4"/><g clip-path="url(#demo-screen)"><rect x="30" y="28" width="1540" height="452" fill="url(#demo-sky)"/><circle cx="1136.88" cy="220" r="62" fill="#c0caf5"/><polygon points="30,500 30,335.5 206.5,268 374.9,328 559.4,235 759.9,337 928.3,283 1136.9,349 1337.4,253 1570,322 1570,500" fill="#3d59a1"/><polygon points="559.4,235 655.6,500 759.9,337" fill="#394b70"/><polygon points="1337.4,253 1425.6,500 1570,500 1570,322" fill="#394b70"/><polygon points="30,500 30,400 254.6,361 479.2,415 687.7,367 928.3,427 1152.9,379 1377.5,421 1570,385 1570,500" fill="#292e42"/><polygon points="687.7,367 784,500 928.3,427" fill="#1a1b26"/><g color="#16161e" opacity=".9" fill="currentColor" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="19" font-weight="400"><g class="m-left"><text x="58" y="61" font-weight="700">Finder</text><text x="141" y="61">File</text><text x="197" y="61">Edit</text><text x="256" y="61" class="m-more">View</text><text x="319" y="61" class="m-more">Go</text><text x="364" y="61" class="m-more">Window</text><text x="453" y="61" class="m-more">Help</text></g><g class="m-icons"><g fill="none" stroke="currentColor" stroke-linecap="round"><rect x="1290" y="47" width="28" height="14" rx="4" stroke-width="1.9"/><path d="M1342.7 57.7 A7.5 7.5 0 0 1 1353.3 57.7 M1338.1 53.1 A14 14 0 0 1 1357.9 53.1" stroke-width="2.8"/><circle cx="1388" cy="52" r="6.5" stroke-width="2.4"/><path d="M1393 57 L1398.5 62.5" stroke-width="2.8"/></g><g fill="currentColor"><rect x="1293" y="50" width="17" height="8" rx="1.8"/><rect x="1320" y="51.5" width="2.5" height="5" rx="1.2"/><circle cx="1348" cy="63" r="2.4"/></g></g><g class="m-sliders"><path d="M1417 48 H1439 M1417 60 H1439" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="1423" cy="48" r="4" fill="currentColor"/><circle cx="1433" cy="60" r="4" fill="currentColor"/></g><text class="m-clock" x="1542" y="61" text-anchor="end">Mon 9:41</text></g><rect x="758" y="34" width="84" height="40" rx="20"/><circle cx="822" cy="54" r="7" fill="#394b70" fill-opacity=".5"/><circle cx="823.5" cy="52" r="2" fill="#3d59a1"/><g class="on"><path d="M30 28 H1570 V80 H30 Z M30 80 H62 A32 32 0 0 0 30 112 Z M1570 80 V112 A32 32 0 0 0 1538 80 Z"/><g color="#c0caf5" opacity="1" fill="currentColor" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="19" font-weight="400"><g class="m-left"><text x="58" y="61" font-weight="700">Finder</text><text x="141" y="61">File</text><text x="197" y="61">Edit</text><text x="256" y="61" class="m-more">View</text><text x="319" y="61" class="m-more">Go</text><text x="364" y="61" class="m-more">Window</text><text x="453" y="61" class="m-more">Help</text></g><g class="m-icons"><g fill="none" stroke="currentColor" stroke-linecap="round"><rect x="1290" y="47" width="28" height="14" rx="4" stroke-width="1.9"/><path d="M1342.7 57.7 A7.5 7.5 0 0 1 1353.3 57.7 M1338.1 53.1 A14 14 0 0 1 1357.9 53.1" stroke-width="2.8"/><circle cx="1388" cy="52" r="6.5" stroke-width="2.4"/><path d="M1393 57 L1398.5 62.5" stroke-width="2.8"/></g><g fill="currentColor"><rect x="1293" y="50" width="17" height="8" rx="1.8"/><rect x="1320" y="51.5" width="2.5" height="5" rx="1.2"/><circle cx="1348" cy="63" r="2.4"/></g></g><g class="m-sliders"><path d="M1417 48 H1439 M1417 60 H1439" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="1423" cy="48" r="4" fill="currentColor"/><circle cx="1433" cy="60" r="4" fill="currentColor"/></g><text class="m-clock" x="1542" y="61" text-anchor="end">Mon 9:41</text></g><rect x="758" y="34" width="84" height="40" rx="20" stroke="#414868" stroke-width="2"/><circle cx="822" cy="54" r="7" fill="#394b70" fill-opacity=".5"/><circle cx="823.5" cy="52" r="2" fill="#3d59a1"/></g></g></g></svg></div>
+  </div>
+
+  <section id="how-it-works">
+    <h2><span>01</span>How it works</h2>
+    <div class="steps">
+      <article><b>1</b><h3>Turn it on.</h3><p>Nothing changes until you do, in the welcome window or from the pill icon in the menu bar.</p></article>
+      <article><b>2</b><h3>It bakes.</h3><p>A picture of your own, shown with Fill Screen, gets a copy with the black bar baked in. The copy becomes the wallpaper.</p></article>
+      <article><b>3</b><h3>It covers.</h3><p>Apple's own wallpapers are never changed. A black layer covers the menu bar area instead. Over a bright one the bar looks gray, so pick a dark one.</p></article>
+      <article><b>4</b><h3>It gives back.</h3><p>Turn it off or quit, and your own wallpaper comes back.</p></article>
+    </div>
+    <p>Why bake at all? macOS picks the color of the menu bar text from the wallpaper, not from what is on the screen. Over a bright picture, a black layer alone would get dark text. Black baked into the picture keeps the text light.</p>
+  </section>
+
+  <section id="features">
+    <h2><span>02</span>Features</h2>
+    <div class="trio">
+      <article><h3>One thing.</h3><p>A black menu bar, so the island blends in.</p></article>
+      <article><h3>Your time.</h3><p>One switch to turn it on. No work while idle.</p></article>
+      <article><h3>Your privacy.</h3><p>No data collected, no network access. See <a href="https://github.com/kwap/blended-pill/blob/main/PRIVACY.md">PRIVACY.md</a>.</p></article>
+    </div>
+  </section>
+
+  <section id="build">
+    <h2><span>03</span>Build it</h2>
+    <p>There is no signed download and no App Store version yet, so for now you build Blended Pill yourself.</p>
+
+    <h4>You need</h4>
+    <ul class="chips">
+      <li>macOS 27 or later</li>
+      <li>A Mac with the camera housing</li>
+      <li>Xcode 27.2 or later</li>
+      <li>XcodeGen</li>
+      <li>SwiftLint</li>
+    </ul>
+
+    <h3>From the source</h3>
+    <p>Install XcodeGen and SwiftLint, for example with <a href="https://brew.sh">Homebrew</a>:</p>
+<pre>brew install xcodegen swiftlint</pre>
+
+    <p>Download the code and build it:</p>
+<pre>git clone https://github.com/kwap/blended-pill.git
+cd blended-pill
+make bootstrap
+make</pre>
+    <p><code>make bootstrap</code> checks the tools and generates the Xcode project. <code>make</code> checks the code, runs the tests and builds the app. Local builds are ad-hoc signed and run in the App Sandbox.</p>
+
+    <p>Open it:</p>
+<pre>open "build/DerivedData/Build/Products/Debug/Blended Pill.app"</pre>
+
+    <h3>The first start</h3>
+    <p>A welcome window explains what the app changes and how your wallpaper comes back. Nothing changes until you click Turn On Black Menu Bar there, or turn it on later from the pill icon's menu.</p>
+    <p>If a display shows a picture of your own, open the pill menu › Review Problems… › Allow Access to File… and choose that picture once, so the sandboxed app may read it. This does not change your wallpaper.</p>
+    <p>To start the app when you log in, turn on Open at login in the welcome window or in Settings › General. This has not been checked with a local build yet.</p>
+    <p>A crowded menu bar can hide the pill icon behind the camera housing. Open the app again, for example from Spotlight, to show Settings.</p>
+
+    <h3>Removing it</h3>
+    <p>Turn the black menu bar off and visit every Space on every display, so all your original wallpapers are back. Turn Open at login off. Then quit the app, delete it, and delete the folder <code>~/Library/Containers/io.kwap.blendedPill</code>.</p>
+  </section>
+
+  <section id="about">
+    <h2><span>04</span>About</h2>
+    <dl class="facts">
+      <div><dt>Status</dt><dd>Pre-release, version 0.1.0</dd></div>
+      <div><dt>Language</dt><dd>Swift 6</dd></div>
+      <div><dt>License</dt><dd>GPL-3.0-only</dd></div>
+      <div><dt>Runs on</dt><dd>macOS 27 or later</dd></div>
+      <div><dt>Made for</dt><dd>Macs with the camera housing</dd></div>
+      <div><dt>Interface</dt><dd>AppKit and SwiftUI</dd></div>
+    </dl>
+    <p><a class="box full" href="https://github.com/kwap/blended-pill">Code on GitHub →</a></p>
+  </section>
+
+  </main>
+
+  <footer>
+    <p>Made for Macs with the camera housing · © 2026 Piotr Kwapin · GPL-3.0-only</p>
+    <a href="https://kwap.io/">kwap.io ↗</a>
+  </footer>
+
+</div>
+<script>
+  // The switch shows the look it changes to, and remembers the choice.
+  (function () {
+    var root = document.documentElement;
+    var button = document.getElementById("switch");
+    function current() {
+      return root.getAttribute("data-theme");
+    }
+    function label() { button.textContent = current() === "dark" ? "light" : "dark"; }
+    button.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("theme", next); } catch (e) {}
+      label();
+    });
+    label();
+  })();
+
+  // Blocks of commands become terminals: a bar with a copy button, and the commands coloured by what each
+  // word is. Without this script they stay plain blocks in the same colours.
+  (function () {
+    function escape(text) { return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+    function part(kind, text) { return '<span class="t-' + kind + '">' + escape(text) + "</span>"; }
+
+    // Returns the commands as HTML, each word wrapped by what it is: a comment, a program's name, an option, ...
+    function coloured(text) {
+      var continued = false;  // the line before ended with a backslash, so this line carries its command on
+      return text.split("\n").map(function (line) {
+        if (/^\s*#/.test(line)) return part("comment", line);
+        // In turn: spaces, a quoted text, a variable, a sign that joins commands, any other run of characters.
+        var pieces = /(\s+)|("[^"]*"|'[^']*')|(\$\w+|\$\{[^}]*\})|(\|\||&&|[|;\\])|([^\s"'$|;\\]+)/g;
+        var out = "", piece, atStart = true, wantsCommand = !continued;
+        while ((piece = pieces.exec(line))) {
+          if (piece[1]) { out += piece[1]; atStart = true; continue; }
+          if (piece[2]) {
+            out += part("string", piece[2]);
+            wantsCommand = false;
+          } else if (piece[3]) {
+            out += part("variable", piece[3]);
+            wantsCommand = false;
+          } else if (piece[4]) {
+            out += part("operator", piece[4]);
+            if (piece[4] !== "\\") wantsCommand = true;
+          } else {
+            var word = piece[5], setting = /^(\w+)=(.*)$/.exec(word);
+            if (wantsCommand && atStart && setting) {
+              out += part("variable", setting[1]) + part("operator", "=") + escape(setting[2]);
+              wantsCommand = false;
+            } else if (wantsCommand && atStart && word === "sudo") {
+              out += part("keyword", word);  // the program's name comes after it
+            } else if (wantsCommand && atStart) {
+              out += part("command", word);
+              wantsCommand = false;
+            } else if (atStart && word.charAt(0) === "-") {
+              out += part("option", word);
+            } else {
+              out += escape(word);
+            }
+          }
+          atStart = false;
+        }
+        continued = /\\\s*$/.test(line);
+        return out;
+      }).join("\n");
+    }
+
+    document.querySelectorAll("main pre").forEach(function (pre) {
+      var text = pre.textContent.replace(/\n+$/, "");
+      var terminal = document.createElement("div");
+      terminal.className = "terminal";
+      terminal.innerHTML =
+        '<div class="termbar"><span>terminal</span><button class="copy" type="button">copy</button></div>';
+      pre.parentNode.insertBefore(terminal, pre);
+      terminal.appendChild(pre);
+      pre.innerHTML = coloured(text);
+      // The button copies the commands without the comment lines.
+      terminal.querySelector(".copy").addEventListener("click", function () {
+        var button = this;
+        var commands = text.split("\n").filter(function (line) {
+          return line.trim() !== "" && line.trim().charAt(0) !== "#";
+        });
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(commands.join("\n")).then(function () {
+          button.textContent = "copied";
+          setTimeout(function () { button.textContent = "copy"; }, 2000);
+        });
+      });
+    });
+  })();
+</script>
+</body>
+</html>
